@@ -22,6 +22,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.roam.data.catalog.metadata.ConsolidateWorker
+import app.roam.core.model.CachePolicy
+import app.roam.feature.player.CacheBudgets
+import app.roam.feature.player.CacheUsage
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -184,11 +188,7 @@ fun SettingsRoute(
 
             Spacer(Modifier.height(24.dp))
             SectionHeader("Cache")
-            Text(
-                "Coming in phase 3 - next-N-tracks and storage-budget modes.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            CacheSection(vm)
 
             Spacer(Modifier.height(24.dp))
             SectionHeader("Playback")
@@ -586,6 +586,131 @@ private fun SectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
     )
     Spacer(Modifier.height(4.dp))
+}
+
+/**
+ * How much music is kept ready for when the signal goes (docs/CACHE.md).
+ *
+ * The sliders hold their own value while dragged and save on release. Saving
+ * every frame of a drag would restart the prefetcher's pass dozens of times a
+ * second.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CacheSection(vm: SettingsViewModel) {
+    val cache by vm.cache.collectAsStateWithLifecycle()
+
+    Text(
+        "Songs coming up are fetched while there is signal, so a dead spot does " +
+            "not stop the music. This is not a download: anything here goes when " +
+            "the space is needed.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = cache.policy is CachePolicy.NextTracks,
+            onClick = { vm.setCacheMode(storageSpace = false) },
+            label = { Text("Next songs") },
+        )
+        FilterChip(
+            selected = cache.policy is CachePolicy.StorageBudget,
+            onClick = { vm.setCacheMode(storageSpace = true) },
+            label = { Text("Storage space") },
+        )
+    }
+
+    when (val policy = cache.policy) {
+        is CachePolicy.NextTracks -> TracksAheadSlider(policy.count, vm::setTracksAhead)
+        is CachePolicy.StorageBudget -> StorageSlider(policy.bytes, vm::setCacheBytes)
+    }
+
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            usageLine(cache.usage, CacheBudgets.budgetBytes(cache.policy)),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = vm::clearCache, enabled = cache.usage.bytes > 0) { Text("Clear") }
+    }
+
+    SwitchRow(
+        title = "Fill it on mobile data too",
+        subtitle = "Off, mobile data keeps the song playing and the next two " +
+            "ready, which rides out most dead spots. On, it fetches as far ahead " +
+            "as on Wi-Fi, which can be a few hundred megabytes.",
+        checked = cache.fillOnMobile,
+        onChange = vm::setFillOnMobile,
+    )
+}
+
+@Composable
+private fun TracksAheadSlider(count: Int, onChange: (Int) -> Unit) {
+    var dragged by remember(count) { mutableFloatStateOf(CacheBudgets.clampTracks(count).toFloat()) }
+    val shown = dragged.roundToInt()
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Songs kept ready", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text("$shown", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    }
+    Slider(
+        value = dragged,
+        onValueChange = { dragged = it },
+        onValueChangeFinished = { onChange(dragged.roundToInt()) },
+        valueRange = CacheBudgets.MIN_TRACKS.toFloat()..CacheBudgets.MAX_TRACKS.toFloat(),
+        steps = CacheBudgets.MAX_TRACKS - CacheBudgets.MIN_TRACKS - 1,
+    )
+    Text(
+        "After the one playing. Up to " +
+            CacheBudgets.format(CacheBudgets.budgetBytes(CachePolicy.NextTracks(shown))) +
+            " of storage.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun StorageSlider(bytes: Long, onChange: (Long) -> Unit) {
+    var position by remember(bytes) { mutableFloatStateOf(CacheBudgets.positionOf(bytes)) }
+    val shown = CacheBudgets.snap(CacheBudgets.bytesAt(position))
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Space for music", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(
+            CacheBudgets.format(shown),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    Slider(
+        value = position,
+        // Snapped as it moves, so the thumb catches on 1, 2, 5 and 10 GB.
+        onValueChange = { position = CacheBudgets.positionOf(CacheBudgets.snap(CacheBudgets.bytesAt(it))) },
+        onValueChangeFinished = { onChange(CacheBudgets.snap(CacheBudgets.bytesAt(position))) },
+    )
+    Text(
+        "Room for about ${CacheBudgets.tracksIn(shown)} songs.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** "312 MB of 1 GB in use · 37 songs ready", or that there is nothing yet. */
+private fun usageLine(usage: CacheUsage, budget: Long): String {
+    if (usage.bytes == 0L) return "Nothing stored yet"
+    val songs = if (usage.tracks == 1) "1 song" else "${usage.tracks} songs"
+    return "${CacheBudgets.format(usage.bytes)} of ${CacheBudgets.format(budget)} in use · $songs ready"
 }
 
 /**

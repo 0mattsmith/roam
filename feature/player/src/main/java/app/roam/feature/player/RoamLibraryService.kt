@@ -70,6 +70,7 @@ class RoamLibraryService : MediaLibraryService() {
     @Inject lateinit var playbackState: PlaybackStateStore
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var cache: SimpleCache
+    @Inject lateinit var prefetch: PrefetchCoordinator
     @Inject lateinit var providers: Map<SourceType, @JvmSuppressWildcards Provider<SourceProvider>>
 
     private var session: MediaLibrarySession? = null
@@ -89,6 +90,9 @@ class RoamLibraryService : MediaLibraryService() {
     private val meter = LoudnessMeter()
     private var leveller: VolumeLeveller? = null
 
+    /** Brings playback back from a dead spot, and pauses it after one too long (docs/CACHE.md). */
+    private var deadSpots: DeadSpotWatch? = null
+
     private fun <T> CoroutineScope.future(block: suspend () -> T): ListenableFuture<T> {
         val settable = SettableFuture.create<T>()
         launch {
@@ -105,18 +109,32 @@ class RoamLibraryService : MediaLibraryService() {
         val drive = providers[SourceType.DRIVE]?.get()
             ?: error("No Drive provider bound")
 
-        // Every read goes cache-first, then Drive. FLAG_IGNORE_CACHE_ON_ERROR
-        // is what lets playback survive a dead spot: a network failure serves
-        // whatever is cached instead of killing the track.
+        val upstream = drive.dataSourceFactory()
+
+        // Every read goes cache-first, then Drive -- and the player only ever
+        // READS the cache. Writing it is the prefetcher's job (docs/CACHE.md):
+        // two writers on one song lock each other out, and the player's own
+        // copy would never get more than fifty seconds past the playhead.
         val cacheFactory = CacheDataSource.Factory()
             .setCache(cache)
-            .setUpstreamDataSourceFactory(drive.dataSourceFactory())
+            .setUpstreamDataSourceFactory(upstream)
+            .setCacheWriteDataSinkFactory(null)
             .setFlags(PlayerModule.CACHE_FLAGS)
 
         // The default renderers, with a loudness meter in the audio chain. It
         // changes nothing it hears; see MeteringAudioProcessor.
         val player = ExoPlayer.Builder(this, MeteringRenderersFactory(this, meter))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(cacheFactory)
+                    // A lost signal is never a reason to stop. ExoPlayer's own
+                    // policy gives up about a minute into a dead spot, and an
+                    // error is the end of playback: the car just sits on it.
+                    .setLoadErrorHandlingPolicy(RetryThroughDeadSpots())
+            )
+            // A wake lock and a wifi lock while playing or waiting to play:
+            // the retries through a dead spot have to keep going with the
+            // screen off, and so does fetching the next song.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(
                 androidx.media3.common.AudioAttributes.Builder()
@@ -136,6 +154,8 @@ class RoamLibraryService : MediaLibraryService() {
             player.addListener(it)
             it.start()
         }
+        deadSpots = DeadSpotWatch(player, mainScope).also { player.addListener(it) }
+        prefetch.start(player, upstream)
         startSaveLoop(player)
         scope.launch { restoreQueue(player) }
 
@@ -163,6 +183,9 @@ class RoamLibraryService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        prefetch.stop()
+        deadSpots?.release()
+        deadSpots = null
         leveller?.release()
         leveller = null
         serviceJob.cancel()

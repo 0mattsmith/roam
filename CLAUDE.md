@@ -244,6 +244,23 @@ other — route between them through `:app`.
     one's level. The one processor in the chain, `MeteringAudioProcessor`,
     measures and changes nothing (docs/VOLUME.md).
 
+14. **A lost signal is never a player error.** `RetryThroughDeadSpots` is on
+    the media source factory: a lost signal is retried for as long as it
+    takes, and anything else fails after six tries. ExoPlayer's default gives
+    up about a minute into a dead spot, and an error is terminal -- the session
+    reports STATE_ERROR and Android Auto sits on it, with no play button, until
+    it is restarted. Waiting is bounded by time, not by tries: five minutes
+    stuck and `DeadSpotWatch` pauses, and play starts a new round
+    (docs/CACHE.md).
+
+15. **The prefetcher is the cache's only writer.** The player's
+    CacheDataSource is read-only (`setCacheWriteDataSinkFactory(null)`);
+    `PrefetchCoordinator` fetches the song playing, whole, then the songs after
+    it. Media3 locks the part of a file being written, so a second writer
+    either blocks for the whole song or downloads it again without keeping it,
+    and a player that writes only ever gets fifty seconds past the playhead --
+    which is all a dead spot halfway through a long song would leave.
+
 ## Phase plan
 
 Work in order. Each phase ends somewhere testable.
@@ -265,7 +282,8 @@ voice search over FTS.
 *Done when:* the DHU browses Artists → Album → track with artwork.
 
 **Phase 3 — make it good.**
-Drive `changes.list` delta sync; `PrefetchCoordinator` and both cache modes;
+Drive `changes.list` delta sync; `PrefetchCoordinator` and both cache modes
+(done, with dead-spot handling -- docs/CACHE.md);
 weighted shuffle everywhere; the full phone UI including the now-playing screen.
 
 **Phase 4 — downloader.**
@@ -371,6 +389,14 @@ argued about mid-flight:
 | App absent from Android Auto entirely | Missing `android.media.browse.MediaBrowserService` action in the service intent-filter, or missing `automotive_app_desc.xml` |
 | Car UI hangs while browsing | Bitmaps in browse results — use artwork URIs |
 | Playback dies partway through a track | Auth stamped once instead of per request |
+| Android Auto shows an error after a dead spot, and only restarting it brings the music back | The load policy was dropped or replaced. ExoPlayer's default surfaces a lost signal once the buffer runs dry, and a surfaced error is terminal. `RetryThroughDeadSpots` stays on the media source factory, and its minimum retry count stays unreachable -- invariant 14 |
+| Music stops halfway through a song in a dead spot, though the songs after it are cached | The song playing fell out of the window, or the player is writing the cache again. The player buffers about fifty seconds ahead of itself; only the prefetcher fetches the current song whole -- invariant 15 |
+| A song is downloaded twice | Two writers on one file. The one that cannot take the lock streams without keeping anything. That is why the player's CacheDataSource is read-only |
+| Playback paused itself in a long dead spot | By design: five minutes stuck (`DeadSpots.GIVE_UP_AFTER_MS`) pauses rather than waits for ever, so a phone that lost signal on a walk does not start playing in a pocket later. Play starts a new round |
+| A song skipped mid-download is never prefetched again | A cancelled write throws InterruptedIOException, which IS an IOException, and was filed as Drive refusing the song. `fetch` checks the coroutine is still active before it classifies anything |
+| The next song is evicted just before it plays | Plain LRU. A prefetched song counts as used when it was WRITTEN, so filling the window evicts the window's own oldest songs first. `BudgetEvictor` spares the keys `CacheBudget.apply` is given |
+| The cache reads over its budget in Settings | Nothing is evicted until a budget arrives -- by design, or a placeholder budget would trim a 5 GB cache on every launch. If it stays over, the window is being spared: a budget smaller than the window overshoots by up to a song |
+| Clear cache, and the number climbs straight back up | By design. Clear starts the window again from the top, so while music plays the songs coming up are fetched again |
 | Play in the car starts silence, or does nothing at all | `androidx.media3.session.MediaButtonReceiver` missing from the manifest. Media3 never receives `ACTION_MEDIA_BUTTON`, so `onPlaybackResumption` is never asked what "play" means |
 | Resumption resumes nothing and the log says the app misbehaved | `onPlaybackResumption` returned an empty list. The contract is to FAIL the future when there is nothing to resume |
 | Roam resumes a few tracks off after a sync | The stored index was trusted. Re-find the row by `currentTrackId` |

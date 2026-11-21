@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Both are already held by :app. Declared again here because the code
+        that needs them lives in this module, and a library that relies on the
+        app to declare its permissions is one lint cannot vouch for.
+
+        ACCESS_NETWORK_STATE: NetworkMonitor watches the default network, which
+        decides when the prefetcher tries and whether mobile data is in use.
+
+        WAKE_LOCK: the player holds a wake lock and a wifi lock while it plays
+        or waits to play (WAKE_MODE_NETWORK), so retries through a dead spot
+        keep going with the screen off.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+</manifest>

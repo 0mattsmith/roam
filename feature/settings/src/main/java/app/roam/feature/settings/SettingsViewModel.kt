@@ -11,6 +11,10 @@ import app.roam.data.catalog.sync.SyncWorker
 import app.roam.core.common.WebAddress
 import app.roam.core.database.TrackDao
 import app.roam.core.datastore.SettingsRepository
+import app.roam.core.model.CachePolicy
+import app.roam.feature.player.CacheBudgets
+import app.roam.feature.player.CacheUsage
+import app.roam.feature.player.PlaybackCache
 import app.roam.data.catalog.metadata.ConsolidateWorker
 import app.roam.data.catalog.metadata.LyricsWorker
 import app.roam.data.catalog.tags.TagWorker
@@ -24,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -84,6 +89,16 @@ data class SettingsUiState(
     val confirmDisconnect: Boolean = false,
 )
 
+/** What the Cache section shows (docs/CACHE.md). */
+data class CacheUi(
+    val policy: CachePolicy = CachePolicy.NextTracks(CacheBudgets.DEFAULT_TRACKS),
+    val fillOnMobile: Boolean = false,
+    val usage: CacheUsage = CacheUsage.EMPTY,
+)
+
+/** The two settings the Cache section is drawn from, so other settings changing do not redraw it. */
+private data class CacheChoice(val policy: CachePolicy, val fillOnMobile: Boolean)
+
 /** What the lyrics sweep row shows. */
 data class LyricsSweepUi(
     val running: Boolean,
@@ -120,6 +135,7 @@ class SettingsViewModel @Inject constructor(
     private val updates: UpdateRepository,
     private val settings: SettingsRepository,
     private val trackDao: TrackDao,
+    private val playbackCache: PlaybackCache,
 ) : AndroidViewModel(app) {
 
 
@@ -249,6 +265,45 @@ class SettingsViewModel @Inject constructor(
 
     fun setLevelVolume(v: Boolean) = viewModelScope.launch {
         settings.setLevelVolume(v)
+    }
+
+    val cache: StateFlow<CacheUi> = combine(
+        settings.settings.map { CacheChoice(it.cachePolicy, it.prefetchOnMobile) }.distinctUntilChanged(),
+        playbackCache.usage,
+    ) { choice, usage -> CacheUi(choice.policy, choice.fillOnMobile, usage) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CacheUi())
+
+    /** Switching mode starts the other one at its default rather than at some converted value. */
+    fun setCacheMode(storageSpace: Boolean) = viewModelScope.launch {
+        val now = cache.value.policy
+        val next = when {
+            storageSpace && now !is CachePolicy.StorageBudget -> CachePolicy.StorageBudget(CacheBudgets.DEFAULT_BYTES)
+            !storageSpace && now !is CachePolicy.NextTracks -> CachePolicy.NextTracks(CacheBudgets.DEFAULT_TRACKS)
+            else -> return@launch
+        }
+        applyCachePolicy(next)
+    }
+
+    fun setTracksAhead(count: Int) = viewModelScope.launch {
+        applyCachePolicy(CachePolicy.NextTracks(CacheBudgets.clampTracks(count)))
+    }
+
+    fun setCacheBytes(bytes: Long) = viewModelScope.launch {
+        applyCachePolicy(CachePolicy.StorageBudget(CacheBudgets.clampBytes(bytes)))
+    }
+
+    fun setFillOnMobile(v: Boolean) = viewModelScope.launch {
+        settings.setPrefetchOnMobile(v)
+    }
+
+    fun clearCache() = viewModelScope.launch {
+        playbackCache.clear()
+    }
+
+    /** Saved, and applied at once: a smaller budget should not wait for the next song. */
+    private suspend fun applyCachePolicy(policy: CachePolicy) {
+        settings.setCachePolicy(policy)
+        playbackCache.applyBudget(policy)
     }
 
     val showLyrics = settings.settings

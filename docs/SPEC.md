@@ -339,6 +339,8 @@ Set it on:
 
 You asked for two modes; they're the same mechanism with a different bound.
 
+*As built (docs/CACHE.md):* the player only reads the cache and the prefetcher alone writes it, the window starts with the song playing rather than the one after it, and a lost signal is retried rather than failed. The sketch below is the original plan.
+
 ```kotlin
 val cache = SimpleCache(
   File(context.filesDir, "media"),
@@ -350,7 +352,7 @@ val factory = CacheDataSource.Factory()
   .setCache(cache)
   .setUpstreamDataSourceFactory(sourceProvider.dataSourceFactory())
   .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache).setFragmentSize(4 * 1024 * 1024))
-  .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)   // network hiccup → serve from cache, don't fail
+  .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)   // a fault in the cache itself → read from Drive instead
 ```
 
 **Mode A — "next N tracks" (default N = 10).** A `PrefetchCoordinator` observes the timeline. Whenever the queue position changes it computes the window `[current+1 … current+N]`, and for each item not yet fully cached runs a Media3 `CacheWriter` on a bounded IO dispatcher, sequentially, lowest index first. Items that fall *out* of the window are simply released to LRU pressure. Budget is implicit: `N × ~10 MB`, so 10 tracks ≈ 100 MB, and the evictor is set to `max(N × 12 MB, 250 MB)`.

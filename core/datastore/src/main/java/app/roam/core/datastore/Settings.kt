@@ -30,6 +30,13 @@ data class RoamSettings(
     val lastSyncAt: Long? = null,
 
     val cachePolicy: CachePolicy = CachePolicy.NextTracks(10),
+    /**
+     * Fill the whole cache window on mobile data too (docs/CACHE.md).
+     *
+     * Off, mobile data still keeps the song playing and the next two ready.
+     * The car is always on mobile data, so "off" cannot mean "nothing", or the
+     * dead spots the cache exists for would have no cover at all.
+     */
     val prefetchOnMobile: Boolean = false,
     val lovedMultiplier: Float = 3.0f,
     val recencyDamping: Boolean = true,
@@ -258,6 +265,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val ctx
                 is CachePolicy.StorageBudget -> { p[K.CACHE_MODE] = "bytes"; p[K.CACHE_VALUE] = policy.bytes }
             }
         }
+    }
+
+    suspend fun setPrefetchOnMobile(v: Boolean) {
+        ctx.dataStore.edit { it[K.PREFETCH_MOBILE] = v }
     }
 
     suspend fun setDriveFolder(id: String, name: String) {
