@@ -56,6 +56,13 @@ internal object RecordingPicker {
     }
 
     /**
+     * Where a recording that is already known files -- a pasted MusicBrainz
+     * id needs no matching, only the same choice of release [pick] makes.
+     */
+    fun releaseOf(recording: RecordingMatch): ReleaseAppearance? =
+        chooseRelease(recording.releases.map { recording to it })?.second
+
+    /**
      * Whether a recording is by the act a video names: the whole credit, the
      * act before any "feat.", or any one act it names. A video by one of
      * several acts is still that song -- "Pharrell Williams" uploading a

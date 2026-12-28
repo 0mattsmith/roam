@@ -160,6 +160,28 @@ class Discogs @Inject constructor(
             }
         }
 
+    /**
+     * The release a master names as its main one: what Discogs itself calls
+     * the record among all its pressings. What a pasted master id opens on.
+     */
+    suspend fun mainRelease(masterId: String): Result<String?> = runCatching {
+        get("$BASE/masters/$masterId")?.optInt("main_release")?.takeIf { it > 0 }?.toString()
+    }
+
+    /** One artist, for a pasted artist link: enough to open their discography. */
+    suspend fun artist(id: String): Result<ArtistMatch?> = runCatching {
+        val json = get("$BASE/artists/$id") ?: return@runCatching null
+        ArtistMatch(
+            id = id,
+            source = MetadataSource.DISCOGS,
+            name = json.optString("name").replace(SUFFIX, "").ifBlank { return@runCatching null },
+            detail = json.optString("realname").ifBlank { null },
+            imageUrl = json.optJSONArray("images")?.optJSONObject(0)
+                ?.let { it.optString("uri150").ifBlank { it.optString("uri") } }
+                ?.ifBlank { null },
+        )
+    }
+
     override suspend fun release(id: String): Result<ReleaseDetail?> = runCatching {
         val json = get("$BASE/releases/$id") ?: return@runCatching null
 

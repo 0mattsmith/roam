@@ -182,6 +182,49 @@ with one name, and the name stops meaning either.
 The placement dialog's confirm button says "Download" today. By that same rule
 it says **Add**.
 
+## Links and ids
+
+The box takes more than words. Paste a link, or one of the catalogues' own ids,
+and the second group answers with what it NAMES rather than what matches it --
+drawn with the same rows, the same + and the same sheets, so nothing about
+adding is new. `ManualQuery` decides what the box holds, and is pure and
+tested; `CatalogueLookup` asks the right place.
+
+- **A link from anywhere yt-dlp reads** -- YouTube and YouTube Music,
+  SoundCloud, Bandcamp, the Internet Archive, Mixcloud and the rest -- lists
+  what is on the page: one song, or an album's or a playlist's worth, each row
+  with its own +. A video's own link reads that video alone, even with a
+  `list=` on it, because a radio mix never ends. A YouTube playlist is listed
+  as a search is and filled in a batch at a time; any other page is read in
+  full at once. Fifty tracks at most.
+- **"Add all" is for an album page only.** It appears when every track names
+  the same album, and asks the placement question once, as an album's + does.
+  The tracks are named as the page names them rather than put to MusicBrainz:
+  an album page names its own tracks better than a video names itself, and a
+  lookup a second each is a minute's wait for a long album. A playlist of
+  different records has no one answer to "where does this go", so its songs
+  are added a row at a time, each put to MusicBrainz as a search result is.
+- **A MusicBrainz link or id** opens on what it names: a release, every
+  edition of a release group, the release a recording files under -- chosen
+  the way a video's is -- or an artist and their discography. A bare id could
+  name any of them, so each kind is tried in turn.
+- **A Discogs link**, or its shorthand `[r123]`, `[m456]`, `[a789]`, opens a
+  release, a master's main release, or an artist. Without brackets the letter
+  needs five digits after it, so M83 and A1 are still bands. Discogs answers
+  nothing without a token, and says so.
+- **A bare number of five digits or more** is asked of Discogs as a release
+  and as a master, and searched for as words as well: it may be a title. A
+  number that names nothing says nothing. A year never counts -- "1989" is a
+  search.
+- **Links, catalogue addresses and ids replace the search.** Searched for as
+  words they cost a request to every catalogue and find nothing, so the
+  library group goes too: nothing in your library is called https.
+- **A link shared into Roam** that is not one YouTube video -- a SoundCloud
+  track, a Bandcamp album, a playlist, a catalogue's page -- opens the search
+  page with the link in the box, and takes any drill or sheet down, because
+  the rows are the question. One YouTube video is still offered straight away
+  under the Adding list.
+
 ## Where it lives
 
 The page belongs to `:feature:library`, because every action on music you own
@@ -285,6 +328,19 @@ Ordered so each is worth having alone, and the first is the complaint.
    - **A retry lands where the first attempt would have.** The job's tag now
      carries the album artist, year and compilation flag; without them a
      retried compilation track filed under its own performer.
+5. **Links and ids. Built.** See "Links and ids" above. How it came out:
+   - **One box.** No second field and no mode: the box's placeholder says it
+     takes a link, the blank page says what kinds, and what the box holds
+     decides what is asked. A link that turns out unreadable says yt-dlp's
+     own reason, under the site's name.
+   - **The lookup is a group of its own**, headed with where its answer came
+     from -- "From SoundCloud", "On MusicBrainz" -- above the second group
+     when a bare number is also searched for, and alone otherwise.
+   - **An album you have all of still shows** when an id names it. A search
+     leaves those out; here it is the one that was asked for, and leaving it
+     out would read as "not found".
+   - **A YouTube video that has gone leaves the list** once the fill-in finds
+     it, rather than holding back "Add all" for the rest of the album.
 
 ## Open questions
 

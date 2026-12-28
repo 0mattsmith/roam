@@ -69,6 +69,7 @@ import app.roam.core.database.TrackListItem
 import app.roam.data.acquire.AddLedger
 import app.roam.data.acquire.AddState
 import app.roam.data.acquire.DownloadStatus
+import app.roam.data.acquire.ManualQuery
 import app.roam.data.acquire.YoutubeResult
 import app.roam.data.catalog.metadata.ArtistMatch
 import kotlinx.coroutines.launch
@@ -114,7 +115,7 @@ internal fun SearchTopBar(
             TextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Artists, albums or songs") },
+                placeholder = { Text("Artists, albums, songs or a link") },
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
@@ -232,6 +233,7 @@ internal fun SearchHost(
         onFailed = addVm::showFailure,
         onShowMore = addVm::showMore,
         onCompilationsOnly = addVm::setCompilationsOnly,
+        onAddPage = addVm::addPage,
     )
 
     // Long-press targets. Here rather than in the ViewModel because they are
@@ -245,6 +247,7 @@ internal fun SearchHost(
 
     SearchPage(
         query = query,
+        lookupOnly = elsewhere.lookupOnly,
         results = results,
         playingTrackId = nowPlaying.trackId,
         playing = nowPlaying.isPlaying,
@@ -334,6 +337,11 @@ internal fun SearchHost(
 @Composable
 internal fun SearchPage(
     query: String,
+    /**
+     * A link or a catalogue's address is in the box: nothing in the library
+     * is named that, so only [elsewhere] -- the lookup -- is drawn.
+     */
+    lookupOnly: Boolean,
     results: SearchResults,
     playingTrackId: Long?,
     playing: Boolean,
@@ -349,7 +357,15 @@ internal fun SearchPage(
     elsewhere: LazyListScope.() -> Unit,
 ) {
     if (query.isBlank()) {
-        SearchMessage("Search your library, and the catalogues and YouTube for music to add")
+        SearchMessage(
+            "Search your library, and the catalogues and YouTube for music to add",
+            detail = "Or paste a link from YouTube, SoundCloud, Bandcamp and most other music " +
+                "sites, or a MusicBrainz or Discogs link or id",
+        )
+        return
+    }
+    if (lookupOnly) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) { elsewhere() }
         return
     }
     // The first term is still settling. Said, rather than a flash of "nothing
@@ -492,13 +508,22 @@ internal fun Chevron() {
 }
 
 @Composable
-private fun SearchMessage(message: String) {
+private fun SearchMessage(message: String, detail: String? = null) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(message, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (detail != null) {
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
     }
 }
 
@@ -520,6 +545,8 @@ internal class CatalogueActions(
     val onFailed: (AddState.Failed) -> Unit,
     val onShowMore: () -> Unit,
     val onCompilationsOnly: (Boolean) -> Unit,
+    /** "Add all" under an album page someone pasted. */
+    val onAddPage: () -> Unit,
 )
 
 /**
@@ -540,6 +567,13 @@ internal fun LazyListScope.catalogueItems(
     onShowAllReleases: () -> Unit,
 ) {
     if (results.query.isEmpty()) return
+
+    val lookup = results.lookup
+    if (lookup != null) {
+        lookupItems(results, lookup, ledger, actions)
+        // Searched for as words, a link finds nothing and says so three times.
+        if (results.lookupOnly) return
+    }
 
     item(key = "elsewhere") {
         Column {
@@ -662,6 +696,102 @@ internal fun LazyListScope.catalogueItems(
 
 /** Albums shown before "Show all": the first few, as the first group shows. */
 private const val RELEASES_SHOWN = 4
+
+/**
+ * What a link or a catalogue id named (docs/SEARCH.md, "Links and ids"), drawn
+ * with the second group's own rows so every + and every state works the same.
+ *
+ * A bare number that names nothing draws nothing at all. It was searched for
+ * as words too, and "1234567 is not a Discogs id" is not news to someone who
+ * typed a title.
+ */
+private fun LazyListScope.lookupItems(
+    results: CatalogueResults,
+    lookup: ManualQuery,
+    ledger: AddLedger,
+    actions: CatalogueActions,
+) {
+    val found = results.lookedUp
+    val alone = results.lookupOnly
+    if (!alone && (found == null || (found.isEmpty && found.problem == null))) return
+
+    item(key = "lookup") {
+        Column {
+            if (!alone) HorizontalDivider(Modifier.padding(top = 12.dp))
+            GroupLabel(lookup.heading())
+            if (results.lookingUp) {
+                LinearProgressIndicator(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+    if (found == null) return
+
+    found.artist?.let { match ->
+        item(key = "lookup-artist") {
+            CatalogueArtistRow(match, onOpen = { actions.onOpenArtist(match) })
+        }
+    }
+
+    items(found.releases, key = { "lookup-album-${it.key}" }) { group ->
+        val placement = group.placement
+        ReleaseRow(
+            group = group,
+            state = ledger.forAlbum(placement.album, placement.filingArtist),
+            onOpen = { actions.onOpenRelease(group) },
+            onAdd = { actions.onAddRelease(group) },
+            onPlay = actions.onPlayAlbum,
+            onFound = { actions.onFound(ledger.jobsForAlbum(placement.album, placement.filingArtist)) },
+            onFailed = actions.onFailed,
+        )
+    }
+
+    if (found.songs.isNotEmpty()) {
+        val album = found.album
+        // Only what one tap would actually add: not yours, not on its way.
+        val addable = found.songs.count { song ->
+            found.heldSongs[song.url] == null && when (ledger.forUrl(song.url)) {
+                AddState.NotAdded, is AddState.Failed -> true
+                else -> false
+            }
+        }
+        item(key = "lookup-songs") {
+            CatalogueHeading(album?.album ?: if (found.songs.size == 1) "Song" else "Songs") {
+                if (album != null && addable > 0) {
+                    TextButton(onClick = actions.onAddPage) { Text("Add all $addable") }
+                }
+            }
+        }
+        items(found.songs, key = { "lookup-song-${it.url}" }) { song ->
+            val url = song.url
+            val held = found.heldSongs[url]
+            SongRow(
+                result = song,
+                state = if (held != null) AddState.Ready(held) else ledger.forUrl(url),
+                onAdd = { actions.onAddSong(song) },
+                onPlay = actions.onPlayTrack,
+                onFound = { actions.onFound(ledger.jobsForUrl(url)) },
+                onFailed = actions.onFailed,
+                onViewAlbum = { actions.onSongAlbum(song) },
+                onViewArtist = { actions.onSongArtist(song) },
+            )
+        }
+    }
+
+    val problem = found.problem
+    when {
+        problem != null -> item(key = "lookup-problem") { CatalogueNote(problem) }
+        found.isEmpty -> item(key = "lookup-problem") { CatalogueNote("Nothing came back for that") }
+    }
+}
+
+/** What the lookup's group is called: where its answer came from. */
+private fun ManualQuery.heading(): String = when (this) {
+    is ManualQuery.Link -> "From $site"
+    is ManualQuery.MusicBrainzId -> "On MusicBrainz"
+    is ManualQuery.DiscogsId -> "On Discogs"
+}
 
 @Composable
 private fun CatalogueHeading(text: String, trailing: (@Composable () -> Unit)? = null) {

@@ -79,6 +79,9 @@ fun LibraryRoute(
     /** A YouTube video id shared in from another app, offered for adding once on arrival. */
     sharedVideoId: String? = null,
     onSharedHandled: () -> Unit = {},
+    /** Any other link shared in, put in the search box once on arrival. */
+    sharedLink: String? = null,
+    onSharedLinkHandled: () -> Unit = {},
     vm: LibraryViewModel = hiltViewModel(),
     addVm: AddMusicViewModel = hiltViewModel(),
 ) {
@@ -113,6 +116,24 @@ fun LibraryRoute(
         addVm.showAdding()
         addVm.addSharedVideo(id)
         onSharedHandled()
+    }
+
+    // Any other link is read where a pasted one is: in the search box, whose
+    // rows are the question -- a playlist has no one video to offer. Unlike a
+    // video, this takes the drills and sheets down, because the results ARE
+    // the answer and anything left over them would hide it.
+    LaunchedEffect(sharedLink) {
+        val link = sharedLink ?: return@LaunchedEffect
+        // Each call closes one layer and says whether there was one; capped
+        // so a drill that will not close cannot hold this here.
+        for (layer in 1..MAX_DRILL_DEPTH) if (!vm.closeDrill()) break
+        addVm.closeAlbum()
+        addVm.closeArtist()
+        addVm.hideAdding()
+        vm.openSearch()
+        vm.onSearchQueryChanged(link)
+        addVm.onQueryChanged(link)
+        onSharedLinkHandled()
     }
 
     // Back closes a drill-down before it leaves the screen. enabled = false when
@@ -486,6 +507,12 @@ private fun pagingBlocked(items: LazyPagingItems<*>, emptyMessage: String): Bool
 
 private const val PAGING_RETRIES = 3
 private const val RETRY_DELAY_MS = 400L
+
+/**
+ * The most layers a share has to close to reach the search page: an album on
+ * an artist page, the artist page, a See all list -- with one to spare.
+ */
+private const val MAX_DRILL_DEPTH = 4
 
 @Composable
 private fun TrackList(vm: LibraryViewModel, listState: LazyListState) {

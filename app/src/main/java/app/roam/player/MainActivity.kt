@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.activity.enableEdgeToEdge
 import app.roam.core.designsystem.RoamTheme
+import app.roam.data.acquire.ManualQuery
 import app.roam.data.acquire.YoutubeLink
 import app.roam.player.ui.RoamNavHost
 import dagger.hilt.android.AndroidEntryPoint
@@ -35,6 +36,13 @@ class MainActivity : ComponentActivity() {
      */
     private var sharedVideoId by mutableStateOf<String?>(null)
 
+    /**
+     * Any other link shared in -- SoundCloud, Bandcamp, a playlist, a
+     * catalogue's page -- for the search box, where it is read as a pasted one
+     * is (docs/SEARCH.md, "Links and ids").
+     */
+    private var sharedLink by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -44,13 +52,15 @@ class MainActivity : ComponentActivity() {
         // SAME intent, so reading it again would offer a share that was
         // already handled -- clearing the state in onSharedHandled cannot
         // reach an intent the system hands back.
-        if (savedInstanceState == null) sharedVideoId = YoutubeLink.videoId(sharedText(intent))
+        if (savedInstanceState == null) readShare(intent)
 
         setContent {
             RoamTheme {
                 RoamNavHost(
                     sharedVideoId = sharedVideoId,
                     onSharedHandled = { sharedVideoId = null },
+                    sharedLink = sharedLink,
+                    onSharedLinkHandled = { sharedLink = null },
                 )
             }
         }
@@ -65,7 +75,23 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        YoutubeLink.videoId(sharedText(intent))?.let { sharedVideoId = it }
+        readShare(intent)
+    }
+
+    /**
+     * One YouTube video is offered for adding straight away, as it always
+     * was. Anything else with a link in it opens the search page on that
+     * link, because there is no one video to offer: a playlist is rows to
+     * choose from, and a catalogue's page names a record rather than a file.
+     */
+    private fun readShare(intent: Intent?) {
+        val text = sharedText(intent) ?: return
+        val videoId = YoutubeLink.videoId(text)
+        if (videoId != null) {
+            sharedVideoId = videoId
+            return
+        }
+        ManualQuery.linkIn(text)?.let { sharedLink = it }
     }
 
     /**

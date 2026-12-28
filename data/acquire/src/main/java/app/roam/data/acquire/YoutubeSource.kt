@@ -443,6 +443,66 @@ class YoutubeSource @Inject constructor(private val app: Application) {
         }
     }.rethrowCancellation()
 
+    /**
+     * Whatever a pasted link points at: one track, or an album or a playlist
+     * of them, from any site yt-dlp knows -- far more places than Roam
+     * searches by itself (docs/SEARCH.md, "Links and ids").
+     *
+     * A YouTube playlist or channel is LISTED, as a search is, and its rows are
+     * filled in afterwards by [enrich]: a full extraction is seconds a video,
+     * and fifty of them would outlast any wait. A YouTube entry keeps no link
+     * of its own, so it is addressed by its id exactly as a search result is,
+     * and the Adding list finds it again by the same URL.
+     *
+     * Every other site is read in full now -- a Bandcamp album is one page
+     * however many tracks it has -- and each track carries its page as the
+     * address it is added by. Previews are left out, as they are from
+     * SoundCloud's fallbacks.
+     *
+     * Bounded twice. [limit] entries, because a channel or a radio mix has no
+     * end, and a wait that covers the queue for the lock as well as the work.
+     */
+    suspend fun readLink(url: String, limit: Int = LINK_LIMIT): Result<List<YoutubeResult>> = runCatching {
+        ensureStarted()
+        withTimeoutOrNull(LINK_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runLock.withLock {
+                    val rows = if (url.isYoutube()) {
+                        query(url, limit).filterNot { it.videoTitle in UNAVAILABLE }
+                    } else {
+                        readPage(url, limit)
+                    }
+                    // A playlist can hold one video twice, and it is one add.
+                    rows.distinctBy { it.url }
+                }
+            }
+        } ?: error("Reading the link timed out - Roam may be busy adding to your library")
+    }.rethrowCancellation()
+
+    private fun readPage(url: String, limit: Int): List<YoutubeResult> {
+        val request = YoutubeDLRequest(url)
+            .addOption("--dump-json")
+            .addOption("--skip-download")
+            .addOption("--no-warnings")
+            // One track of an album that will not play here must not take the
+            // rest with it.
+            .addOption("--ignore-errors")
+            .addOption("--playlist-end", limit.toString())
+
+        return YoutubeDL.getInstance().execute(request).out
+            .lineSequence()
+            .filter { it.startsWith("{") }
+            .mapNotNull { line -> runCatching { linked(JSONObject(line)) }.getOrNull() }
+            .toList()
+    }
+
+    private fun linked(json: JSONObject): YoutubeResult? {
+        if (previewOnly(json)) return null
+        val page = json.text("webpage_url") ?: return null
+        val result = toResult(json, extracted = true)
+        return if (page.isYoutube() && result.videoId.length == VIDEO_ID_LENGTH) result else result.copy(link = page)
+    }
+
     /** Every stream marked as a preview -- or none listed at all. */
     private fun previewOnly(json: JSONObject): Boolean {
         val formats = json.optJSONArray("formats") ?: return false
@@ -759,6 +819,21 @@ class YoutubeSource @Inject constructor(private val app: Application) {
          * here to turn "forever" into a sentence, not to be a tight bound.
          */
         const val SEARCH_TIMEOUT_MS = 45_000L
+
+        /** A long album, with room for a bonus disc; a playlist past it is not an album. */
+        const val LINK_LIMIT = 50
+
+        /**
+         * Longer than a search: a page off YouTube is read in full, and a
+         * SoundCloud set is a request per track, one after another.
+         */
+        const val LINK_TIMEOUT_MS = 180_000L
+
+        /**
+         * What a YouTube playlist lists in place of a video that has gone:
+         * nothing to add, and asking about it only fails.
+         */
+        val UNAVAILABLE = setOf("[Private video]", "[Deleted video]")
 
         /** Consecutive direct-fetch failures before it stops being attempted. */
         const val DIRECT_FETCH_ATTEMPTS = 2

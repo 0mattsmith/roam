@@ -44,9 +44,12 @@ object Routes {
  */
 @Composable
 fun RoamNavHost(
-    /** Set when another app shared a YouTube link into Roam. */
+    /** Set when another app shared a YouTube video into Roam. */
     sharedVideoId: String? = null,
     onSharedHandled: () -> Unit = {},
+    /** Any other shared link, for the search box. */
+    sharedLink: String? = null,
+    onSharedLinkHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
 
@@ -55,8 +58,8 @@ fun RoamNavHost(
     // back to rather than navigated to, because the library is the start
     // destination and already on the stack -- a second copy would sit behind
     // whatever was open.
-    LaunchedEffect(sharedVideoId) {
-        if (sharedVideoId != null) {
+    LaunchedEffect(sharedVideoId, sharedLink) {
+        if (sharedVideoId != null || sharedLink != null) {
             nav.popBackStack(Routes.LIBRARY_AT, inclusive = false)
         }
     }
@@ -105,6 +108,8 @@ fun RoamNavHost(
                         onOpenSettings = { go(Routes.SETTINGS) },
                         sharedVideoId = sharedVideoId,
                         onSharedHandled = onSharedHandled,
+                        sharedLink = sharedLink,
+                        onSharedLinkHandled = onSharedLinkHandled,
                     )
 
                     if (playerExpanded) {
@@ -142,12 +147,13 @@ fun RoamNavHost(
         }
 
         // Work somebody started in Settings and walked away from. Above the
-        // banners because it is transient and they are not.
+        // banner because it is transient and the banner is not.
+        //
+        // Tracks that need a look have no bar of their own down here: a bar
+        // over every screen for something that waits happily was in the way
+        // more than it helped. Settings -> Library counts them, in red.
         ConsolidateProgressHost()
 
-        // Above the update banner, because this one is about the person's own
-        // library rather than about Roam, and it is the one they can act on.
-        NeedsLookBannerHost(onOpen = { go(Routes.FROZEN) })
         UpdateBannerHost()
     }
 }

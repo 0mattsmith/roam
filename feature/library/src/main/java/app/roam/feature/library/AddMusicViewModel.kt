@@ -10,11 +10,14 @@ import app.roam.core.model.Ids
 import app.roam.data.acquire.AddLedger
 import app.roam.data.acquire.AddState
 import app.roam.data.acquire.AlbumPlacement
+import app.roam.data.acquire.CatalogueLookup
 import app.roam.data.acquire.ClearedDownloads
 import app.roam.data.acquire.DownloadRequest
 import app.roam.data.acquire.DownloadStatus
 import app.roam.data.acquire.DownloadWorker
 import app.roam.data.acquire.Holdings
+import app.roam.data.acquire.ManualQuery
+import app.roam.data.acquire.PageTracks
 import app.roam.data.acquire.PendingDownload
 import app.roam.data.acquire.TrackIdentifier
 import app.roam.data.acquire.VideoIdentity
@@ -191,9 +194,45 @@ data class CatalogueResults(
     val cataloguesUnreachable: Boolean = false,
     /** yt-dlp's own words, when the song search failed. */
     val songsError: String? = null,
+    /**
+     * A link or a catalogue id in the box, looked up rather than searched for
+     * (docs/SEARCH.md, "Links and ids"). Null for ordinary words.
+     */
+    val lookup: ManualQuery? = null,
+    val lookingUp: Boolean = false,
+    val lookedUp: LookedUp? = null,
 ) {
-    val searching: Boolean get() = searchingArtists || searchingReleases || searchingSongs
+    val searching: Boolean get() = searchingArtists || searchingReleases || searchingSongs || lookingUp
     val isEmpty: Boolean get() = artists.isEmpty() && releases.isEmpty() && songs.isEmpty()
+
+    /**
+     * The box holds something that means nothing as words -- a link, a
+     * catalogue's address -- so the lookup is all there is to show.
+     */
+    val lookupOnly: Boolean get() = lookup?.replacesSearch == true
+}
+
+/**
+ * What a link or a catalogue id turned out to name, as the rows a search
+ * draws, so a pasted link ends in the same + and the same sheets.
+ */
+data class LookedUp(
+    /** A link's tracks: one, or an album's or a playlist's worth. */
+    val songs: List<YoutubeResult> = emptyList(),
+    val releases: List<ReleaseGroup> = emptyList(),
+    val artist: ArtistMatch? = null,
+    /**
+     * Where the whole page files when it is one album, which is what "Add all"
+     * needs. Null for a playlist of different records: those are added a row
+     * at a time, each put to MusicBrainz on its own.
+     */
+    val album: AlbumPlacement? = null,
+    /** Songs that are yours already, by address: Play where they stand. */
+    val heldSongs: Map<String, Long> = emptyMap(),
+    /** Why nothing came back, in words somebody can act on. */
+    val problem: String? = null,
+) {
+    val isEmpty: Boolean get() = songs.isEmpty() && releases.isEmpty() && artist == null
 }
 
 /**
@@ -220,6 +259,7 @@ class AddMusicViewModel @Inject constructor(
     private val identifier: TrackIdentifier,
     private val holdings: Holdings,
     private val cleared: ClearedDownloads,
+    private val lookups: CatalogueLookup,
 ) : ViewModel() {
 
     private val _results = MutableStateFlow(CatalogueResults())
@@ -369,21 +409,103 @@ class AddMusicViewModel @Inject constructor(
             return
         }
 
+        // A link or an address is looked up INSTEAD: searched for as words it
+        // costs a request to every catalogue and finds nothing. A bare number
+        // is looked up as well, because it may just as well be a title.
+        val manual = ManualQuery.parse(wanted)
+        val searches = manual?.replacesSearch != true
+
         // Cleared now rather than after the wait. Rows answering the last
         // term under a new one are wrong, and the flags say what is coming.
         _results.value = CatalogueResults(
             query = wanted,
             compilationsOnly = compilations,
-            searchingArtists = true,
-            searchingReleases = true,
-            searchingSongs = true,
+            searchingArtists = searches,
+            searchingReleases = searches,
+            searchingSongs = searches,
+            lookup = manual,
+            lookingUp = manual != null,
         )
 
         searchJob = viewModelScope.launch {
             delay(REMOTE_DEBOUNCE_MS)
+            if (manual != null) launch { lookUp(wanted, manual) }
+            if (!searches) return@launch
             launch { searchArtists(wanted) }
             releaseJob = launch { searchReleases(wanted) }
             searchSongs(wanted)
+        }
+    }
+
+    /**
+     * Asks whichever place a link or an id belongs to what it names, and
+     * draws the answer with a search's own rows.
+     *
+     * Unlike a search, an album you have all of is still shown: it is the one
+     * that was asked for, and taking it out would read as "not found".
+     */
+    private suspend fun lookUp(term: String, query: ManualQuery) {
+        val found = lookups.look(query)
+        val releases = found.releases.map { editions ->
+            val placement = AlbumPlacement.from(editions.first())
+            ReleaseGroup(editions, held = holdings.heldCount(placement.album, placement.filingArtist))
+        }
+        val songs = found.songs
+        val held = heldOf(songs)
+        amend(term) {
+            it.copy(
+                lookingUp = false,
+                lookedUp = LookedUp(
+                    songs = songs,
+                    releases = releases,
+                    artist = found.artist,
+                    album = PageTracks.placement(songs),
+                    heldSongs = held,
+                    problem = found.problem,
+                ),
+            )
+        }
+        fillIn(term, songs)
+    }
+
+    /** Which of these rows are yours already, by address. */
+    private suspend fun heldOf(rows: List<YoutubeResult>): Map<String, Long> =
+        rows.mapNotNull { row ->
+            holdings.heldSong(row.title, row.artist, row.album)?.let { row.url to it }
+        }.toMap()
+
+    /**
+     * Fills in a YouTube playlist's rows a batch at a time, as a search's are.
+     * The listing names each video; only a full extraction names its album,
+     * and that is what decides whether the page is one album to add whole.
+     *
+     * A video asked about and not answered has gone -- private, deleted or
+     * blocked here -- and its row goes too: it can never be added, and it
+     * would hold back "Add all" for the rest. A batch that could not be
+     * asked at all is left as it was.
+     */
+    private suspend fun fillIn(term: String, rows: List<YoutubeResult>) {
+        val flat = rows.filter { !it.extracted && it.link == null }
+        for (batch in flat.chunked(BATCH)) {
+            if (_results.value.query != term) return
+            val ids = batch.map { it.videoId }
+            val better = youtube.enrich(ids).getOrNull() ?: continue
+            val byId = better.associateBy { it.videoId }
+            val gone = ids.toSet() - byId.keys
+            val held = heldOf(better)
+            amend(term) { current ->
+                val page = current.lookedUp ?: return@amend current
+                val songs = page.songs.mapNotNull { row ->
+                    if (row.videoId in gone) null else byId[row.videoId] ?: row
+                }
+                current.copy(
+                    lookedUp = page.copy(
+                        songs = songs,
+                        album = PageTracks.placement(songs),
+                        heldSongs = page.heldSongs + held,
+                    ),
+                )
+            }
         }
     }
 
@@ -488,6 +610,8 @@ class AddMusicViewModel @Inject constructor(
     }
 
     fun setCompilationsOnly(value: Boolean) {
+        // A link is not searched for, so there is nothing to narrow.
+        if (_results.value.lookupOnly) return
         val current = _results.value.query
         releaseJob?.cancel()
         heldReleases.clear()
@@ -793,6 +917,36 @@ class AddMusicViewModel @Inject constructor(
         durationMs = track.durationMs,
         coverUrl = album.coverUrl,
     )
+
+    /**
+     * "Add all" under an album page someone pasted: every track that is not
+     * yours or already on its way, asked about once, as an album's are.
+     */
+    fun addPage() {
+        val page = _results.value.lookedUp ?: return
+        val placement = page.album ?: return
+        val states = ledger.value
+        val requests = PageTracks.requests(page.songs, placement)
+        val wanted = requests.filter { request ->
+            page.heldSongs[request.url] == null && when (states.forUrl(request.url)) {
+                AddState.NotAdded, is AddState.Failed -> true
+                else -> false
+            }
+        }
+        if (wanted.isEmpty()) {
+            _message.value = if (requests.all { page.heldSongs[it.url] != null }) {
+                "You already have all of ${placement.album}"
+            } else {
+                "All of ${placement.album} is on its way"
+            }
+            return
+        }
+        ask(
+            placement,
+            wanted,
+            note = "Named as the page names them, not looked up on MusicBrainz. Worth a check.",
+        )
+    }
 
     /** One track's + on the album sheet. */
     fun addTrack(track: ReleaseTrack) {

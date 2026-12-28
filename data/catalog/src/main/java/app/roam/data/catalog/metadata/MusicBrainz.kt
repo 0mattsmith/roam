@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -141,26 +142,81 @@ class MusicBrainz @Inject constructor() : ReleaseSource {
                 "$BASE/release?artist=$artistId&inc=release-groups&fmt=json&limit=$limit"
             val releases = get(url)?.optJSONArray("releases") ?: return@runCatching emptyList()
 
-            (0 until releases.length()).mapNotNull { i ->
-                val release = releases.optJSONObject(i) ?: return@mapNotNull null
-                val id = release.optString("id").ifBlank { return@mapNotNull null }
-                ReleaseMatch(
-                    id = id,
-                    source = MetadataSource.MUSICBRAINZ,
-                    title = release.optString("title").ifBlank { "Unknown" },
-                    artist = release.creditedArtist(),
-                    year = release.optString("date").take(4).toIntOrNull(),
-                    trackCount = release.optJSONArray("media")
-                        ?.optJSONObject(0)?.optInt("track-count") ?: 0,
-                    format = release.optJSONArray("media")
-                        ?.optJSONObject(0)?.optString("format")?.ifBlank { null },
-                    coverUrl = coverUrl(id),
-                    // MusicBrainz has no popularity data at all.
-                    popularity = null,
-                    isCompilation = release.isCompilation(),
-                )
-            }.sortedByDescending { it.year ?: 0 }
+            (0 until releases.length())
+                .mapNotNull { i -> releases.optJSONObject(i)?.let { browsed(it) } }
+                .sortedByDescending { it.year ?: 0 }
         }
+
+    /**
+     * Every release in one release group -- every edition of one record --
+     * official ones first, then the oldest: what a pasted release-group id
+     * opens on, each edition offered as the album sheet's choice
+     * (docs/SEARCH.md, "Links and ids").
+     */
+    suspend fun releasesInGroup(groupId: String): Result<List<ReleaseMatch>> = runCatching {
+        val url = "$BASE/release?release-group=$groupId" +
+            "&inc=artist-credits+media+release-groups&fmt=json&limit=$MAX_LIMIT"
+        val releases = get(url)?.optJSONArray("releases") ?: return@runCatching emptyList()
+
+        (0 until releases.length())
+            .mapNotNull { releases.optJSONObject(it) }
+            .sortedWith(
+                compareBy<JSONObject>(
+                    { !it.optString("status").equals("Official", ignoreCase = true) },
+                    // Undated last, rather than first by sorting as "".
+                    { it.optString("date").ifBlank { "9999" } },
+                )
+            )
+            .mapNotNull { browsed(it) }
+    }
+
+    /**
+     * One recording, with every release it is on. Where a pasted recording id
+     * files is chosen from these the way a video's is.
+     */
+    suspend fun recording(mbid: String): Result<RecordingMatch?> = runCatching {
+        val url = "$BASE/recording/$mbid?inc=releases+release-groups+artist-credits+media&fmt=json"
+        val json = get(url) ?: return@runCatching null
+        // A lookup answers with the recording itself, a search with a list of
+        // them. Wrapped, so one reading serves both.
+        RecordingResults.parse(JSONObject().put("recordings", JSONArray().put(json))).firstOrNull()
+    }
+
+    /** One artist, for a pasted artist link: enough to open their discography. */
+    suspend fun artist(mbid: String): Result<ArtistMatch?> = runCatching {
+        val json = get("$BASE/artist/$mbid?fmt=json") ?: return@runCatching null
+        ArtistMatch(
+            id = json.optString("id").ifBlank { mbid },
+            source = MetadataSource.MUSICBRAINZ,
+            name = json.optString("name").ifBlank { return@runCatching null },
+            detail = listOfNotNull(
+                json.optString("disambiguation").ifBlank { null },
+                json.optString("country").ifBlank { null },
+            ).joinToString(" · ").ifBlank { null },
+            imageUrl = null,
+        )
+    }
+
+    /** One release from a browse answer, as a search row would show it. */
+    private fun browsed(release: JSONObject): ReleaseMatch? {
+        val id = release.optString("id").ifBlank { return null }
+        val media = release.optJSONArray("media")
+        return ReleaseMatch(
+            id = id,
+            source = MetadataSource.MUSICBRAINZ,
+            title = release.optString("title").ifBlank { "Unknown" },
+            artist = release.creditedArtist(),
+            year = release.optString("date").take(4).toIntOrNull(),
+            // Every disc, not the first: a double album is two media.
+            trackCount = (0 until (media?.length() ?: 0))
+                .sumOf { media?.optJSONObject(it)?.optInt("track-count") ?: 0 },
+            format = media?.optJSONObject(0)?.optString("format")?.ifBlank { null },
+            coverUrl = coverUrl(id),
+            // MusicBrainz has no popularity data at all.
+            popularity = null,
+            isCompilation = release.isCompilation(),
+        )
+    }
 
     /**
      * Recordings with this title by this artist, each with the releases it
