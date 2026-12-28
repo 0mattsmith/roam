@@ -396,4 +396,25 @@ class LibraryDocsTest {
         assertNull(LibraryDocs.parseClock(""))
         assertNull(LibraryDocs.parseClock(null))
     }
+
+    // ---- lengths --------------------------------------------------------------
+
+    @Test
+    fun `an entry's length is read, and a length of nothing is not one`() {
+        val doc = LibraryDocs.album(
+            """
+            {
+              "schema": 1, "album_artist": "Oasis", "album_title": "Definitely Maybe",
+              "tracks": [
+                { "track": 1, "title": "Rock 'n' Roll Star", "duration_ms": 323456, "file": "01 Rock.mp3" },
+                { "track": 2, "title": "Shakermaker", "duration_ms": 0, "file": "02 Shaker.mp3" },
+                { "track": 3, "title": "Live Forever", "file": "03 Live.mp3" }
+              ]
+            }
+            """
+        )!!
+        assertEquals(323_456L, doc.tracks[0].durationMs)
+        assertNull(doc.tracks[1].durationMs)
+        assertNull(doc.tracks[2].durationMs)
+    }
 }

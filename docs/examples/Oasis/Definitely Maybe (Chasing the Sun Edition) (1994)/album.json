@@ -25,6 +25,7 @@
       "track": 1,
       "title": "Rock 'n' Roll Star",
       "artist": "Oasis",
+      "duration_ms": 323413,
       "file": "Disc 1 - Remastered Album/01 Rock 'n' Roll Star.mp3",
       "track_meta": "Disc 1 - Remastered Album/01 Rock 'n' Roll Star.json",
       "lyrics": "Disc 1 - Remastered Album/01 Rock 'n' Roll Star.lrc"
@@ -124,6 +125,7 @@
       "track": 1,
       "title": "Columbia (White Label Demo)",
       "artist": "Oasis",
+      "duration_ms": 375187,
       "file": "Disc 2 - B-Sides & Extra Tracks/01 Columbia (White Label Demo).mp3",
       "track_meta": "Disc 2 - B-Sides & Extra Tracks/01 Columbia (White Label Demo).json",
       "lyrics": null
@@ -268,6 +270,7 @@
       "track": 1,
       "title": "Supersonic (Live At Glasgow Tramshed)",
       "artist": "Oasis",
+      "duration_ms": 286062,
       "file": "Disc 3 - Unreleased Demos, Out-Takes & Live Recordings/01 Supersonic (Live At Glasgow Tramshed).mp3",
       "track_meta": "Disc 3 - Unreleased Demos, Out-Takes & Live Recordings/01 Supersonic (Live At Glasgow Tramshed).json",
       "lyrics": null

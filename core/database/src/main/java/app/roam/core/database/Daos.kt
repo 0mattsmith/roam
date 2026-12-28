@@ -11,6 +11,24 @@ import androidx.room.Upsert
 import app.roam.core.model.TagState
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Whether the tag pass still has a track's file to open. Shared by the pass and
+ * its count, so the two cannot disagree about what is left.
+ *
+ * Not read yet, and not a DOCUMENTED track whose album has a folder cover: the
+ * document has said everything the tags would, and the cover the file might
+ * carry is already beside it (docs/ALBUM_JSON.md, "Tracks Roam does not open").
+ * coverRevision rather than artworkId, because "Remove cover" clears the one
+ * and keeps the other -- asking about the picture would have that re-open
+ * every file of the album, and put an embedded cover straight back.
+ *
+ * Expects `tracks t` and `albums al`, left-joined.
+ */
+private const val NEEDS_READ = """
+    t.tagState != 'OK' AND t.tagState != 'FAILED'
+    AND NOT (t.tagState = 'DOCUMENTED' AND al.coverRevision IS NOT NULL)
+"""
+
 @Dao
 interface TrackDao {
 
@@ -95,8 +113,14 @@ interface TrackDao {
      * caught up with it yet. Once the editor WRITES the document, it clears
      * userEdited in the same breath, and this becomes the authority.
      *
-     * tagState is untouched. The document carries no duration and no embedded
-     * cover, so the tag pass still has work to do on this row.
+     * An entry that says everything the tags would -- [described] -- marks the
+     * row DOCUMENTED, and the tag pass leaves its file shut (pendingTags). One
+     * that no longer does hands DOCUMENTED back to PENDING, or the row would be
+     * left unread with nothing vouching for it. A row the tag pass has already
+     * read keeps OK or FAILED: the file was opened, and that is not undone.
+     *
+     * [durationMs] fills a length of 0 and nothing else. The file outranks the
+     * document on what the file is, so a measured length is never replaced.
      *
      * Returns rows written, which is not always one: a hand-edited track is
      * refused here, and a count that assumed otherwise would report work that
@@ -107,6 +131,13 @@ interface TrackDao {
           title = :title, artistId = :artistId, albumId = :albumId,
           albumArtist = :albumArtist, trackNo = :trackNo, discNo = :discNo,
           year = :year, originalYear = :originalYear, genre = :genre,
+          durationMs = CASE WHEN durationMs > 0 OR :durationMs IS NULL
+                            THEN durationMs ELSE :durationMs END,
+          tagState = CASE
+            WHEN tagState IN ('OK', 'FAILED') THEN tagState
+            WHEN :described THEN 'DOCUMENTED'
+            WHEN tagState = 'DOCUMENTED' THEN 'PENDING'
+            ELSE tagState END,
           fromDoc = 1
         WHERE id = :id AND userEdited = 0
     """)
@@ -121,6 +152,8 @@ interface TrackDao {
         year: Int?,
         originalYear: Int?,
         genre: String?,
+        durationMs: Long?,
+        described: Boolean,
     ): Int
 
     /**
@@ -130,7 +163,14 @@ interface TrackDao {
      * Only ever called for a folder whose `album.json` was read successfully:
      * absence proves nothing, and a failed read must not look like a deletion.
      */
-    @Query("UPDATE tracks SET fromDoc = 0 WHERE id IN (:ids)")
+    //
+    // A track the document had described completely was never opened, so it
+    // has no tags to fall back on until it is: back to PENDING.
+    @Query("""
+        UPDATE tracks SET fromDoc = 0,
+          tagState = CASE WHEN tagState = 'DOCUMENTED' THEN 'PENDING' ELSE tagState END
+        WHERE id IN (:ids)
+    """)
     suspend fun clearFromDoc(ids: List<Long>)
 
     /**
@@ -608,7 +648,8 @@ interface TrackDao {
         SELECT t.id AS id, t.remoteId AS remoteId, t.albumId AS albumId,
                t.title AS name, t.sizeBytes AS sizeBytes
         FROM tracks t
-        WHERE t.sourceId = :sourceId AND t.tagState != 'OK' AND t.tagState != 'FAILED'
+        LEFT JOIN albums al ON al.id = t.albumId
+        WHERE t.sourceId = :sourceId AND """ + NEEDS_READ + """
         ORDER BY t.addedAt
         LIMIT :limit
     """)
@@ -617,10 +658,11 @@ interface TrackDao {
     /**
      * What only the file knows, written whoever owns the metadata.
      *
-     * Duration, the embedded cover and the outcome of the read itself. No
-     * document carries these and no edit form offers them, so there is nothing
-     * here for a flag to protect -- and gating them behind one is what left
-     * every track measuring against a duration of zero.
+     * Duration, the embedded cover and the outcome of the read itself. A
+     * document can only fill a length of 0 (applyFromDoc), and no edit form
+     * offers any of them, so there is nothing here for a flag to protect --
+     * and gating them behind one is what left every track measuring against a
+     * duration of zero.
      */
     @Query("""
         UPDATE tracks SET
@@ -667,7 +709,7 @@ interface TrackDao {
     @Query("UPDATE tracks SET tagState = 'FAILED' WHERE id IN (:ids) AND tagState != 'OK'")
     suspend fun markTagsAttempted(ids: List<Long>)
 
-    @Query("SELECT COUNT(*) FROM tracks WHERE tagState != 'OK' AND tagState != 'FAILED'")
+    @Query("SELECT COUNT(*) FROM tracks t LEFT JOIN albums al ON al.id = t.albumId WHERE " + NEEDS_READ)
     fun pendingTagCount(): Flow<Int>
 
     // ---- sync ----

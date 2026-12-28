@@ -559,4 +559,33 @@ class DocBuilderTest {
         val twice = DocBuilder.albumDocument(JSONObject(once), rows, at)
         assertEquals(once, twice)
     }
+
+    // ---- lengths --------------------------------------------------------------
+
+    @Test
+    fun `an entry carries its exact length, so a fresh install need not open the file`() {
+        val out = JSONObject(DocBuilder.albumDocument(null, listOf(row(durationMs = 323_456))))
+        val entry = out.getJSONArray("tracks").getJSONObject(0)
+        assertEquals(323_456L, entry.getLong("duration_ms"))
+    }
+
+    @Test
+    fun `an unmeasured file keeps the length its document already had`() {
+        // A row at 0 has never had its file read. Writing nothing would throw
+        // away a length somebody measured; writing 0 would be a false claim.
+        val existing = JSONObject(
+            """
+            {
+              "schema": 1, "album_artist": "Oasis", "album_title": "Definitely Maybe",
+              "tracks": [ { "file": "01 Rock.mp3", "duration_ms": 323456 } ]
+            }
+            """
+        )
+        val out = JSONObject(DocBuilder.albumDocument(existing, listOf(row(durationMs = 0))))
+        assertEquals(323_456L, out.getJSONArray("tracks").getJSONObject(0).getLong("duration_ms"))
+
+        val fresh = JSONObject(DocBuilder.albumDocument(null, listOf(row(durationMs = 0))))
+        assertFalse(fresh.getJSONArray("tracks").getJSONObject(0).has("duration_ms"))
+    }
 }
+

@@ -246,6 +246,7 @@ conventions it already uses: `artist.jpg`, `folder.jpg`, `banner.jpg`,
 | `title` | string | yes | |
 | `artist` | string | no | Falls back to `album_artist`. Set per track on a compilation. |
 | `disc` / `track` | integer | no | `disc` defaults to 1. |
+| `duration_ms` | integer | no | The file's exact length, in milliseconds. Written only by something that measured the file. With a `title`, a `track` and the album's `genres`, it lets Roam leave the file shut -- see "Tracks Roam does not open". |
 
 `lyrics` saves a lookup, but is not the only way words are found: a `.lrc`
 sharing the audio file's basename is still picked up when the field is absent
@@ -253,6 +254,38 @@ or stale. Files get dropped in without the index being updated.
 
 `null` here means no lyrics are known — NOT that nobody has looked. That
 distinction lives in the track file, as `lyrics_checked`.
+
+### Tracks Roam does not open
+
+Reading a track's tags means opening the audio file: a megabyte of every track.
+Once is nothing, but a fresh install, a new phone or the desktop app starts
+with an empty catalogue, and for a large library that megabyte each is
+gigabytes. An entry that already says everything the tags would makes the read
+unnecessary, so Roam leaves the file shut when:
+
+- the entry has a `title` -- not just a `file` -- a `track` number and a
+  `duration_ms`,
+- the album has `genres`, and
+- the album folder has a cover the cover pass found: the one `cover_art` names,
+  or one of the conventional names.
+
+The cover has to be in the folder because an embedded picture is inside the
+file, and seeing it would mean opening the file after all. A track whose only
+art is embedded is read as it always was.
+
+`year` is not required. An old record or a compilation often has none anywhere,
+and requiring one would open those files for nothing on every fresh start. The
+genre is, because that is what smart playlists are built on -- a decade like
+"90s Britpop" counts as much as any -- and an index without one may well sit
+beside a file that has one.
+
+A file Roam has not opened gives it no embedded cover and no length of its own,
+so `duration_ms` stands in for that. Loudness is measured while the track plays,
+as it is for every track. New bytes in the file, or "Re-read all" in Settings,
+open it again.
+
+`duration_ms` is new, so an index written before it existed has none, and its
+tracks are read as before. Roam adds it the next time it writes that index.
 
 ---
 

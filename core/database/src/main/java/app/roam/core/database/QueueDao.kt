@@ -164,11 +164,14 @@ interface QueueDao {
      * Separate from "needs a look" on purpose, and the two cannot overlap:
      * `userEdited = 1` excludes it from that list. Roam must not repair these
      * silently -- the flag records that an edit happened, never why.
+     *
+     * DOCUMENTED is not "never read" in the sense that matters here: album.json
+     * vouched for every value before the edit, so nothing was frozen on a guess.
      */
     @Query(
         """
         SELECT COUNT(*) FROM tracks
-        WHERE hidden = 0 AND missing = 0 AND userEdited = 1 AND tagState != 'OK'
+        WHERE hidden = 0 AND missing = 0 AND userEdited = 1 AND tagState NOT IN ('OK', 'DOCUMENTED')
         """
     )
     fun frozenCount(): Int
@@ -182,7 +185,7 @@ interface QueueDao {
         JOIN artists ar ON ar.id = t.artistId
         JOIN albums  al ON al.id = t.albumId
         WHERE t.hidden = 0 AND t.missing = 0
-          AND t.userEdited = 1 AND t.tagState != 'OK'
+          AND t.userEdited = 1 AND t.tagState NOT IN ('OK', 'DOCUMENTED')
         ORDER BY ar.sortName, al.sortTitle, t.discNo, t.trackNo
         LIMIT :limit OFFSET :offset
         """

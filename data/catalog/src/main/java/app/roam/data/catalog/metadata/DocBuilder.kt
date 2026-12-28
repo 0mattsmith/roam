@@ -46,7 +46,7 @@ object DocBuilder {
     const val PREVIOUS_ARTWORK = "previous_artwork"
 
     private val ENTRY_KEYS = listOf(
-        "disc", "track", "title", "artist", "file", "track_meta", "lyrics", "external",
+        "disc", "track", "title", "artist", "duration_ms", "file", "track_meta", "lyrics", "external",
     )
 
     private val TRACK_KEYS = listOf(
@@ -149,6 +149,14 @@ object DocBuilder {
                     row.trackNo?.let { add("track" to Json.Num(it.toLong())) }
                     add("title" to Json.Str(row.title))
                     artist.json()?.let { add("artist" to it) }
+                    // A measured length only. A row at 0 has never had its file
+                    // read, so whatever the document already said stands.
+                    if (row.durationMs > 0) {
+                        add("duration_ms" to Json.Num(row.durationMs))
+                    } else {
+                        was?.takeIf { it.has("duration_ms") }
+                            ?.let { add("duration_ms" to fromJson(it.opt("duration_ms"))) }
+                    }
                     add("file" to Json.Str(file))
                     trackMeta.json()?.let { add("track_meta" to it) }
                     // Never invented. Roam does not know whether a .lrc is

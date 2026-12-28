@@ -257,6 +257,8 @@ class DocApplier @Inject constructor(
                     year = doc.year,
                     originalYear = doc.originalYear,
                     genre = genre,
+                    durationMs = entry.durationMs,
+                    described = Described.fully(entry, genre),
                 )
             }
 

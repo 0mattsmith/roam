@@ -35,6 +35,7 @@ OPTIONAL = {
     "external": "the away-from-the-album-folder case, shown in the spec instead",
     "start_at": "trim points are unset on almost everything",
     "end_at": "trim points are unset on almost everything",
+    "duration_ms": "written only for a file something has measured; the example shows it on the tracks whose own json states a length",
 }
 
 

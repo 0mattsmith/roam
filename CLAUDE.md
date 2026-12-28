@@ -185,7 +185,11 @@ other — route between them through `:app`.
    takes to undo them. What those flags guard is METADATA only: duration, the
    embedded cover and `tagState` come from nowhere but the file, so they went
    into `updateTagFacts`, which is unconditional. One statement for both is why
-   a hand-edited track used to sit at `durationMs = 0` for good. The crawl
+   a hand-edited track used to sit at `durationMs = 0` for good. The one
+   exception is a track its `album.json` describes completely -- title, number,
+   `duration_ms`, genre, and a folder cover -- which is `DOCUMENTED` and never
+   opened at all (docs/ALBUM_JSON.md, "Tracks Roam does not open"). Its length
+   comes from the document, and only into a row at 0. The crawl
    carries `album.json` out for free -- `listAll` already lists every file in
    every folder and threw the json away -- so this costs one request per album
    whose index CHANGED, and none at all for a library that has not moved.
@@ -564,6 +568,10 @@ argued about mid-flight:
 | A whole album's metadata reverts to its tags | Its tracks were released. `clearFromDoc` only ever runs for a folder whose `album.json` was READ successfully; a failed read must never look like a deletion |
 | A neighbouring album loses its metadata | `tracksUnderFolder` uses LIKE, where `_` in a folder name is a single-character wildcard. `DocMatcher` re-tests every row against the real prefix and skips what is not genuinely below -- the SQL narrows, Kotlin decides |
 | album.json parses as null but looks perfect | A UTF-8 byte order mark. Notepad writes one and org.json calls it a syntax error; `DocApplier.decode` strips it |
+| A fresh install still reads every file although album.json describes them | A track is only left shut when its entry has a title, a track number and `duration_ms`, its album has `genres`, AND the cover pass found a folder cover -- `Described.fully` and `NEEDS_READ` between them. An index written before `duration_ms` existed has none; Roam adds it the next time it writes that index |
+| "Remove cover" makes every file of an album be read again | `NEEDS_READ` asked about `al.artworkId`, which Remove cover clears. It asks about `coverRevision`, the record of a cover file having been SEEN, which stays -- otherwise the read would also put the embedded cover straight back |
+| A track an album.json stopped describing is never read | `clearFromDoc`, and an entry that is no longer complete, must both hand `DOCUMENTED` back to `PENDING`. Left alone, the track has neither a document nor tags vouching for it |
+| A replaced file keeps the old file's length | It cannot: new bytes reset `tagState`, the file is read, and `updateTagFacts` writes what it measured. A document's `duration_ms` only ever fills a length of 0 |
 | Every sync re-downloads every album.json | `doc_revisions` not being stamped. A malformed document is stamped too, or a file nobody can parse is fetched forever |
 | A JVM unit test dies on its first `JSONObject` | org.json ships inside `android.jar` as stubs that throw "Stub!". `testImplementation(libs.org.json)` puts the real one on the test classpath |
 | KSP says `no such column` for a column you just added | It landed on the wrong entity -- `artworkId` appears in three of them and a search-and-replace takes the first. `tools/check-schema.py` compares every `ALTER TABLE` against the entity for that table and names where the field actually went |

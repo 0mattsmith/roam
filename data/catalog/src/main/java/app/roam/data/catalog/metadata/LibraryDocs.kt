@@ -59,6 +59,11 @@ data class AlbumTrackEntry(
     val artist: String?,
     val disc: Int,
     val track: Int?,
+    /**
+     * The file's exact length, `duration_ms`. Only ever written by something
+     * that measured the file, which is what lets the tag pass leave it shut.
+     */
+    val durationMs: Long? = null,
 ) {
     /**
      * What identifies this entry, whichever form it took.
@@ -271,6 +276,9 @@ object LibraryDocs {
             artist = o.stringOrNull("artist"),
             disc = o.intOrNull("disc") ?: 1,
             track = o.intOrNull("track"),
+            // A length of nothing is no length, and a negative one would reach
+            // Media3 as a duration it refuses outright.
+            durationMs = o.intOrNull("duration_ms")?.takeIf { it > 0 }?.toLong(),
         )
     }
 

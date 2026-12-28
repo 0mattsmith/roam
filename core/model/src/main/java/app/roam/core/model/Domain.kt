@@ -1,7 +1,17 @@
 package app.roam.core.model
 
 enum class SourceType { DRIVE, SMB, WEBDAV }
-enum class TagState { PENDING, OK, FAILED, PATH_INFERRED }
+/**
+ * Where a track stands with the tag pass, the only thing that opens the audio
+ * file itself.
+ *
+ * DOCUMENTED is a track its album.json says everything about -- title, number,
+ * exact length, genre -- so the file is left shut while its album has a folder
+ * cover (docs/ALBUM_JSON.md, "Tracks Roam does not open"). On a fresh install
+ * that is the difference between a megabyte of every file and one small index
+ * per album.
+ */
+enum class TagState { PENDING, OK, FAILED, PATH_INFERRED, DOCUMENTED }
 /** Stored as its name, so new values need no migration. */
 enum class ArtworkSource { EMBEDDED, FOLDER_JPG, USER, COVER_ART_ARCHIVE, AUDIODB, DEEZER, ITUNES }
 
