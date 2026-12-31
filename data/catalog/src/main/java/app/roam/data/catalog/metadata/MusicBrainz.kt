@@ -133,19 +133,53 @@ class MusicBrainz @Inject constructor() : ReleaseSource {
 
     override suspend fun releasesForArtist(artistId: String, limit: Int): Result<List<ReleaseMatch>> =
         runCatching {
-            // The BROWSE endpoint, not search: it takes an artist id directly
-            // and returns everything credited to them rather than guessing
-            // from a name that half a dozen acts share.
-            // release-groups included so a compilation can be told apart: the
-            // secondary type lives on the GROUP, not on the release.
-            val url =
-                "$BASE/release?artist=$artistId&inc=release-groups&fmt=json&limit=$limit"
-            val releases = get(url)?.optJSONArray("releases") ?: return@runCatching emptyList()
-
-            (0 until releases.length())
-                .mapNotNull { i -> releases.optJSONObject(i)?.let { browsed(it) } }
-                .sortedByDescending { it.year ?: 0 }
+            // RELEASE GROUPS, not releases. Browsing releases answers with every
+            // pressing, country edition and bootleg as a row of its own, capped
+            // at a hundred -- so a prolific act's hundred came back as reissues
+            // and singles, and their studio albums were simply not in it. A
+            // group is one record however many editions it has, carries its
+            // primary and secondary types, and opening one offers the editions.
+            //
+            // Albums and EPs only, which is where mixtapes, live albums and
+            // compilations live too; singles would bury the albums again.
+            val out = ArrayList<ReleaseMatch>()
+            var offset = 0
+            while (out.size < limit) {
+                val url = "$BASE/release-group?artist=$artistId&type=album%7Cep" +
+                    "&inc=artist-credits&fmt=json&limit=$MAX_LIMIT&offset=$offset"
+                val page = get(url) ?: break
+                val groups = page.optJSONArray("release-groups") ?: break
+                for (i in 0 until groups.length()) {
+                    groups.optJSONObject(i)?.let { grouped(it) }?.let { out += it }
+                }
+                offset += groups.length()
+                if (groups.length() < MAX_LIMIT || offset >= page.optInt("release-group-count")) break
+            }
+            out.sortedByDescending { it.year ?: 0 }
         }
+
+    /** One release group, as a discography row. */
+    private fun grouped(group: JSONObject): ReleaseMatch? {
+        val id = group.optString("id").ifBlank { return null }
+        val secondary = group.optJSONArray("secondary-types")
+            ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+            .orEmpty()
+            .filter { it.isNotBlank() }
+        return ReleaseMatch(
+            id = id,
+            source = MetadataSource.MUSICBRAINZ,
+            title = group.optString("title").ifBlank { "Unknown" },
+            artist = group.creditedArtist(),
+            year = group.optString("first-release-date").take(4).toIntOrNull(),
+            trackCount = 0,
+            format = null,
+            coverUrl = coverArtGroupUrl(id),
+            isCompilation = secondary.any { it.equals("Compilation", ignoreCase = true) },
+            primaryType = group.optString("primary-type").ifBlank { null },
+            secondaryTypes = secondary,
+            isGroup = true,
+        )
+    }
 
     /**
      * Every release in one release group -- every edition of one record --

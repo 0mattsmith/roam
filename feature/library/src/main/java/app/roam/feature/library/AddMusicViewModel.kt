@@ -110,6 +110,10 @@ data class ArtistUiState(
     val allReleases: List<ReleaseMatch> = emptyList(),
     val sort: ReleaseSort = ReleaseSort.RELEASE_DATE_DESC,
     val includeCompilations: Boolean = true,
+    /** Albums, EPs and mixtapes of the act's own only. On by default. */
+    val studioOnly: Boolean = true,
+    /** Covers in a grid rather than a list, to tell records apart by sight. */
+    val grid: Boolean = false,
     val source: MetadataSource = MetadataSource.MUSICBRAINZ,
     val loading: Boolean = false,
     val message: String? = null,
@@ -119,9 +123,11 @@ data class ArtistUiState(
 
     val releases: List<ReleaseMatch>
         get() {
-            val filtered =
-                if (includeCompilations) allReleases
-                else allReleases.filterNot { it.isCompilation }
+            val filtered = when {
+                studioOnly -> allReleases.filter { it.isStudio }
+                includeCompilations -> allReleases
+                else -> allReleases.filterNot { it.isCompilation }
+            }
 
             return when (sort) {
                 ReleaseSort.RELEASE_DATE_DESC -> filtered.sortedByDescending { it.year ?: 0 }
@@ -1030,7 +1036,27 @@ class AddMusicViewModel @Inject constructor(
     fun openRelease(group: ReleaseGroup) = openRelease(group.shown, group.releases)
 
     /** One of a discography's releases. The artist sheet waits underneath. */
-    fun openArtistRelease(match: ReleaseMatch) = openRelease(match, listOf(match))
+    fun openArtistRelease(match: ReleaseMatch) {
+        if (!match.isGroup) return openRelease(match, listOf(match))
+        // A record, not a pressing: its editions are found first, official
+        // ones and the oldest at the front, and offered as the sheet's choice.
+        albumWork {
+            _albumInline.value = false
+            _album.value = AlbumUiState(title = match.title, artist = match.artist, loading = true)
+            val editions = musicBrainz.releasesInGroup(match.id).getOrDefault(emptyList())
+            val first = editions.firstOrNull()
+            _album.value = if (first == null) {
+                AlbumUiState(
+                    title = match.title,
+                    artist = match.artist,
+                    loading = false,
+                    message = "Could not load the tracklist",
+                )
+            } else {
+                buildAlbum(first, editions, availableSources())
+            }
+        }
+    }
 
     private fun openRelease(match: ReleaseMatch, candidates: List<ReleaseMatch>) = albumWork {
         _albumInline.value = false
@@ -1220,6 +1246,14 @@ class AddMusicViewModel @Inject constructor(
 
     fun setIncludeCompilations(include: Boolean) {
         _artist.value = _artist.value?.copy(includeCompilations = include)
+    }
+
+    fun setStudioOnly(studio: Boolean) {
+        _artist.value = _artist.value?.copy(studioOnly = studio)
+    }
+
+    fun setDiscographyGrid(grid: Boolean) {
+        _artist.value = _artist.value?.copy(grid = grid)
     }
 
     fun closeArtist() {

@@ -7,6 +7,11 @@ enum class MetadataSource(val label: String) {
 }
 
 /** One candidate release from a search, before its tracklist is fetched. */
+private val STUDIO_PRIMARY = setOf("album", "ep")
+
+/** A mixtape is still the act's own record; every other secondary type is not. */
+private val STUDIO_SECONDARY = setOf("mixtape/street")
+
 data class ReleaseMatch(
     /** Opaque, and only meaningful to the source that issued it. */
     val id: String,
@@ -29,7 +34,26 @@ data class ReleaseMatch(
     val popularity: Int? = null,
     /** A various-artists collection rather than an album by one act. */
     val isCompilation: Boolean = false,
+    /** Album, EP, Single -- where the source says. */
+    val primaryType: String? = null,
+    /** Live, Remix, Compilation, Mixtape/Street -- where the source says. */
+    val secondaryTypes: List<String> = emptyList(),
+    /**
+     * [id] names a release GROUP -- one record, every edition of it -- rather
+     * than one pressing. Opening it means choosing an edition first.
+     */
+    val isGroup: Boolean = false,
 ) {
+    /**
+     * An album, EP or mixtape of the act's own: no compilation, live album,
+     * remix album or soundtrack. A source that states no types counts every
+     * release as one, so the filter can only ever take away what it knows.
+     */
+    val isStudio: Boolean
+        get() = primaryType == null ||
+            (primaryType.lowercase() in STUDIO_PRIMARY &&
+                secondaryTypes.all { it.lowercase() in STUDIO_SECONDARY })
+
     val subtitle: String
         get() = listOfNotNull(
             artist.ifBlank { null },

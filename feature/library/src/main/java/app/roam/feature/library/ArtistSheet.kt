@@ -5,6 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
@@ -41,6 +46,8 @@ internal fun ArtistSheet(
     onOpenRelease: (ReleaseMatch) -> Unit,
     onSort: (ReleaseSort) -> Unit,
     onIncludeCompilations: (Boolean) -> Unit,
+    onStudioOnly: (Boolean) -> Unit,
+    onGrid: (Boolean) -> Unit,
     /**
      * The discography's place. Held by the caller, because this sheet leaves
      * the composition while an album opened from it is up, and the caller
@@ -167,24 +174,84 @@ internal fun ArtistSheet(
                     Spacer(Modifier.weight(1f))
 
                     Row(
-                        Modifier.clickable {
-                            onIncludeCompilations(!artist.includeCompilations)
-                        },
+                        Modifier.clickable { onStudioOnly(!artist.studioOnly) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(
-                            checked = artist.includeCompilations,
-                            onCheckedChange = onIncludeCompilations,
-                        )
-                        Text(
-                            "Compilations",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(end = 12.dp),
+                        Checkbox(checked = artist.studioOnly, onCheckedChange = onStudioOnly)
+                        Text("Studio releases", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    // Only meaningful with everything showing: studio
+                    // releases already leave compilations out.
+                    if (!artist.studioOnly) {
+                        Row(
+                            Modifier.clickable {
+                                onIncludeCompilations(!artist.includeCompilations)
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = artist.includeCompilations,
+                                onCheckedChange = onIncludeCompilations,
+                            )
+                            Text("Compilations", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    IconButton(onClick = { onGrid(!artist.grid) }) {
+                        Icon(
+                            if (artist.grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                            contentDescription = if (artist.grid) "Show as a list" else "Show as a grid",
                         )
                     }
                 }
             }
 
+            if (artist.grid) {
+                // Its own state: a row index does not translate to a cell.
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(140.dp),
+                    modifier = Modifier.heightIn(max = 520.dp),
+                    state = rememberLazyGridState(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(artist.releases.size, key = { artist.releases[it].id }) { index ->
+                        val release = artist.releases[index]
+                        Column(Modifier.clickable { onOpenRelease(release) }) {
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(1f)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.MusicNote, contentDescription = null)
+                                release.coverUrl?.let { cover ->
+                                    AsyncImage(
+                                        model = cover,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                            Text(
+                                release.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                            release.year?.let {
+                                Text(
+                                    "$it",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
             LazyColumn(Modifier.heightIn(max = 420.dp), state = listState) {
                 items(artist.releases.size, key = { artist.releases[it].id }) { index ->
                     val release = artist.releases[index]
@@ -222,6 +289,7 @@ internal fun ArtistSheet(
                         },
                     )
                 }
+            }
             }
 
             Spacer(Modifier.height(12.dp))

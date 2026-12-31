@@ -105,6 +105,7 @@ internal fun AddMusicHost(
         artist?.source,
         artist?.sort,
         artist?.includeCompilations,
+        artist?.studioOnly,
         saver = LazyListState.Saver,
     ) { LazyListState() }
 
@@ -118,6 +119,8 @@ internal fun AddMusicHost(
             onOpenRelease = addVm::openArtistRelease,
             onSort = addVm::setReleaseSort,
             onIncludeCompilations = addVm::setIncludeCompilations,
+            onStudioOnly = addVm::setStudioOnly,
+            onGrid = addVm::setDiscographyGrid,
             listState = discographyList,
         )
     }
