@@ -306,7 +306,7 @@ jobs:
       - name: Build the installer
         run: |
           set -euo pipefail
-          BASE=$(grep -oP 'versionName\s*=\s*"\K[0-9]+\.[0-9]+' ../app/build.gradle.kts | head -1)
+          BASE=$(sed -nE 's/.*versionName *= *"([0-9]+\.[0-9]+).*/\1/p' ../app/build.gradle.kts | head -1)
           V="${BASE:-0.1}.$(git rev-list --count HEAD)"
           npx --yes @tauri-apps/cli@2 build --config "{\"version\":\"$V\"}"
           mkdir -p out
