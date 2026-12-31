@@ -136,12 +136,21 @@ class Discogs @Inject constructor(
 
             (0 until releases.length()).mapNotNull { i ->
                 val entry = releases.optJSONObject(i) ?: return@mapNotNull null
-                // A "master" groups every pressing of one record; the id we
-                // need for a tracklist is the release's own.
-                if (entry.optString("type") == "master") return@mapNotNull null
+                // Their OWN records. The endpoint also lists every release they
+                // appear on -- a guest verse, a remix, a production credit, a
+                // bootleg -- and those buried the albums under strangers' records.
+                if (!entry.optString("role").equals("Main", ignoreCase = true)) return@mapNotNull null
+                // A master is one record with all its pressings, and it is how
+                // Discogs lists nearly every real album here: skipping masters
+                // left only the odd standalone pressing. Its main release is
+                // the tracklist to open.
+                val id = if (entry.optString("type") == "master") {
+                    entry.optInt("main_release")
+                } else {
+                    entry.optInt("id")
+                }
                 ReleaseMatch(
-                    id = entry.optInt("id").takeIf { it > 0 }?.toString()
-                        ?: return@mapNotNull null,
+                    id = id.takeIf { it > 0 }?.toString() ?: return@mapNotNull null,
                     source = MetadataSource.DISCOGS,
                     title = entry.optString("title").ifBlank { "Unknown" },
                     artist = entry.optString("artist").replace(SUFFIX, ""),

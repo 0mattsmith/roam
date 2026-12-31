@@ -1244,6 +1244,32 @@ class AddMusicViewModel @Inject constructor(
         _artist.value = _artist.value?.copy(sort = sort)
     }
 
+    /**
+     * The whole discography of an artist known by name -- from the library's
+     * artist page, which only knows the albums you have. MusicBrainz first,
+     * because it types its records and the studio filter needs that. Only an
+     * exact name match is taken: a namesake's discography is worse than none.
+     */
+    fun openArtistByName(name: String) = artistWork {
+        _artist.value = ArtistUiState(name = name, loading = true)
+        val wanted = Ids.normalise(name)
+        val sources = listOf<ReleaseSource>(musicBrainz) + listOf(discogs).filter { it.available() }
+        for (client in sources) {
+            val match = client.searchArtists(name, limit = 5).getOrDefault(emptyList())
+                .firstOrNull { Ids.normalise(it.name) == wanted } ?: continue
+            _artist.value = ArtistUiState(
+                name = match.name,
+                detail = match.detail,
+                imageUrl = match.imageUrl,
+                source = match.source,
+                loading = true,
+            )
+            loadDiscography(match)
+            return@artistWork
+        }
+        _artist.value = ArtistUiState(name = name, loading = false, message = "No catalogue lists $name")
+    }
+
     fun setIncludeCompilations(include: Boolean) {
         _artist.value = _artist.value?.copy(includeCompilations = include)
     }

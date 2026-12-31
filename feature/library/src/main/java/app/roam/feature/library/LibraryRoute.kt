@@ -305,6 +305,7 @@ fun LibraryRoute(
                             onBannerPicked = { vm.setArtistBanner(it) },
                             onBannerSave = { vm.saveBannerToDevice() },
                             onBannerClear = { vm.clearArtistBanner() },
+                            onWholeDiscography = { addVm.openArtistByName(page.detail.name) },
                         )
                     }
 

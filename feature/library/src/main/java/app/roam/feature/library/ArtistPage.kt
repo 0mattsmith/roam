@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +123,8 @@ fun ArtistPage(
     onBannerPicked: (Uri) -> Unit,
     onBannerSave: () -> Unit,
     onBannerClear: () -> Unit,
+    /** Everything they have released, from the catalogues, yours or not. */
+    onWholeDiscography: () -> Unit,
 ) {
     // The header is identical either way, so it is built once and handed to
     // whichever list is drawing. Duplicating it into both branches is how the
@@ -130,6 +133,10 @@ fun ArtistPage(
         Column {
             ArtistBanner(detail, onBannerPicked, onBannerSave, onBannerClear)
             ArtistActions(onPlay, onShuffle)
+            TextButton(
+                onClick = onWholeDiscography,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) { Text("All their albums, in your library or not") }
         }
     }
 
