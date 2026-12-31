@@ -211,6 +211,7 @@ object WebRoutes {
     val ASSETS = setOf(
         "app.js",
         "ui.js",
+        "backend.js",
         "library.js",
         "player.js",
         "needs-a-look.js",

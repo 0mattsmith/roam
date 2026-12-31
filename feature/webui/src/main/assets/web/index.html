@@ -27,19 +27,13 @@
 </head>
 <body>
 
-<!-- Up on any 401, down on any call that succeeds; see app.js. -->
+<!-- Up on any 401, down on any call that succeeds; see app.js. What it asks
+     for is backend.js's: the phone's PIN, or a Google sign-in. -->
 <div id="gate" class="gate" hidden>
   <div class="gate-card">
     <div class="sq"></div>
     <h1>Roam</h1>
-    <p>Enter the PIN from Settings &rarr; Web interface</p>
-    <form id="pin-form" autocomplete="off">
-      <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4"
-             aria-label="PIN" spellcheck="false">
-      <button type="submit">Unlock</button>
-    </form>
-    <p id="pin-error" class="error" role="alert" hidden></p>
-    <p class="keep">Remembered until this browser is closed.</p>
+    <div id="gate-ask"></div>
   </div>
 </div>
 

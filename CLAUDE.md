@@ -17,6 +17,8 @@ Store. Full design: `docs/SPEC.md`. Visual reference: `docs/mockups.html`.
 ./push.ps1 -DryRun               # show the plan, change nothing
 ./setup-secrets.ps1              # one-time: signing key into Actions secrets
 python tools/webui-preview.py    # a pretend phone: the web front end at localhost:8090
+python desktop/serve.py          # the desktop version: the same screens, straight from Drive
+node desktop/test/library-index.test.js   # its copy of the library's rules
 python tools/webui-icons.py      # regenerate the web icons from the launcher mark
 ```
 
@@ -257,6 +259,13 @@ other — route between them through `:app`.
     one's level. The one processor in the chain, `MeteringAudioProcessor`,
     measures and changes nothing (docs/VOLUME.md).
 
+16. **The shared index is a copy, and only ever flows one way.** The phone
+    writes `.roam/library.json.gz` after a sync; the desktop reads it. Nothing
+    is read back out of it: metadata lives in album.json (6f), and listening
+    state gets files of its own. `.roam` is not music, so no source crawls it.
+    `desktop/web/library-index.js` repeats `LibraryQueries`' orders and rules,
+    so a change to one is a change to both (docs/DESKTOP.md).
+
 14. **A lost signal is never a player error.** `RetryThroughDeadSpots` is on
     the media source factory: a lost signal is retried for as long as it
     takes, and anything else fails after six tries. ExoPlayer's default gives
@@ -306,20 +315,10 @@ resumable Drive upload with cached folder IDs.
 
 **Phase 5 —** SMB/WebDAV sources, playlists, AcoustID fingerprinting, AAOS.
 
-**Phase 6 — the desktop app.** Compose Multiplatform on the JVM. Deliberately
-last: the shared modules are what make the port cheap, and they are the part
-still moving. Porting before the phone and the car are solid means every bug
-after that has to be diagnosed twice.
-
-*What ports as-is.* `:core:model`, `:core:database` (Room supports desktop),
-`:data:source-api`, `:data:source-drive`, `TagParser`, `MusicBrainz`,
-`Discogs`, and most of `:data:catalog`. All plain Kotlin already.
-
-*What does not.* **Media3 is Android-only** -- desktop needs a different audio
-pipeline, and VLCJ is the pragmatic choice because it handles ranged HTTP and
-every format without a codec hunt. **Hilt is Android-only** -- hand-wire the
-graph or move to Koin. WorkManager likewise: the sync, tag and download passes
-need a plain coroutine scheduler behind the same interfaces.
+**Phase 6 — the desktop app.** The web interface's screens in a Tauri window,
+reading Drive directly, so it needs no phone. Under way: docs/DESKTOP.md has
+the stages. It replaced a planned Compose Multiplatform port, which would have
+been a second front end and a second player to keep.
 
 *Sync: use Drive, NOT a backend.* The library is already synced -- both devices
 read the same folder and derive the same catalogue. Only USER STATE has to
@@ -615,6 +614,10 @@ argued about mid-flight:
 | `The string "--" is not permitted within comments` from `processDebugManifest` | An XML comment containing `--`, which this codebase writes as an em-dash in every Kotlin comment. XML forbids it anywhere inside a comment, because that is how the parser finds the end of one. `tools/check-xml.py` parses every XML in the repo and names the line; it runs in `commit.ps1` as a CERTAIN check, so there is no "push anyway" |
 | A service in a library module is missing from the merged APK | A relative `android:name=".Thing"` in a LIBRARY manifest. Write it fully qualified -- relative names are resolved during the merge, and the failure only shows up in the APK |
 | `Unresolved reference: lifecycleScope` | `lifecycle-service` does not carry it; `lifecycle-runtime-ktx` does. `:feature:player` takes the service without the ktx artifact because it never asks for the scope |
+| The desktop says the library is not on Drive, after a sync | `ShareLibraryWorker` failed or has not run. It is enqueued at the end of a CLEAN crawl only, so a sync that stopped early shares nothing |
+| The desktop shows initials where the phone has covers | `ShareCoversWorker` waits for wifi, and the first run has every picture to send. The next sync carries on where it stopped |
+| Two `.roam` folders on Drive | Two things made it at once; Drive allows it. The covers worker is started BY the library worker, after it, for that reason |
+| The phone's web page and the desktop's behave differently | Only `backend.js` may differ. Anything else naming `/api/` or Drive has leaked out of it |
 | Update never installs | Version compared as a string, or the signing key changed |
 | Install failed: Duplicate package | Two install sessions for Roam at once -- Android refuses the second while the first is still installing. The button used to come back the moment the APK was handed over, and a silent update shows nothing, so a second tap was the natural thing to do. `UpdateRepository` allows one install at a time, keeps the button as words until Android answers, and Settings and the banner both go through it |
 | Two releases with the same versionCode | Updater ignores the newer one | `versionCode` is the commit count; never hand-edit it in CI |

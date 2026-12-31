@@ -8,6 +8,7 @@ import app.roam.data.source.CoverNames
 import app.roam.data.source.DocNames
 import app.roam.data.source.FileKind
 import app.roam.data.source.RemoteFile
+import app.roam.data.source.RoamFolder
 import app.roam.data.source.SourceProvider
 import app.roam.data.source.SourceTypeKey
 import dagger.Binds
@@ -82,7 +83,7 @@ class DriveSourceProvider @Inject constructor(
                 }
                 for (f in page.files) {
                     if (f.mimeType == FOLDER_MIME) {
-                        subfolders += f.id to (path + f.name)
+                        if (f.name != RoamFolder.NAME) subfolders += f.id to (path + f.name)
                     } else if (f.name.substringAfterLast('.', "").lowercase() in AUDIO) {
                         send(f.toRemoteFile(path))
                     } else if (f.name.equals(DocNames.ALBUM, ignoreCase = true)) {
@@ -189,7 +190,7 @@ class DriveSourceProvider @Inject constructor(
             fields = FIELD_MASK,
             pageSize = 1000,
             pageToken = null,
-        ).files.map { it.name }
+        ).files.map { it.name }.filter { it != RoamFolder.NAME }
 
     override suspend fun listImages(folderId: String): List<RemoteFile> =
         api.list(

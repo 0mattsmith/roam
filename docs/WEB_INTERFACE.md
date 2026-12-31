@@ -37,6 +37,9 @@ What phase 6 would give that this cannot is independence from the phone: music
 on the laptop with the phone flat, off, or on another network. If that starts
 to matter, phase 6 comes back for exactly that and nothing else.
 
+It did. `docs/DESKTOP.md` is that app: these same screens, reading Drive
+instead of the phone.
+
 ## What it is not
 
 **Not remote access.** Local network only, and no port forwarding, no tunnel,
@@ -283,6 +286,3 @@ today.
   Driving the phone's player from the laptop is a remote control, a different
   feature — but it decides what the player bar's buttons mean, so it wants an
   answer before stage 3.
-- **Phase 6 in CLAUDE.md** still describes a Compose Multiplatform desktop app.
-  If this is the desktop version, that phase shrinks to what this cannot do:
-  play without the phone.

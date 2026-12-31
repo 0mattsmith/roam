@@ -1,7 +1,8 @@
 /*
- * The player bar. Plays on THIS machine, through the phone: the phone reads
- * each piece from Drive and passes it on, so no Drive token ever leaves it.
+ * The player bar. Plays on THIS machine; backend.js says where the audio
+ * comes from.
  */
+import * as backend from './backend.js';
 import { api, clock, cover, el, icon, post, span } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +16,8 @@ let index = -1;
 /* Set once a track has been reported, so leaving it twice counts once. */
 let reported = true;
 let seeking = false;
+/* Set once the song after this one has been asked for early. */
+let warmed = false;
 
 export const current = () => queue.list[index] || null;
 
@@ -33,15 +36,20 @@ export function play(list, at, more) {
   load(at || 0);
 }
 
-function load(at) {
+/* [from] is where in the file to start, for picking a song up again. */
+function load(at, from) {
   index = at;
   const song = current();
   if (!song) return;
   reported = false;
   say('');
-  audio.src = '/api/stream/' + song.id;
+  warmed = false;
+  audio.src = backend.audio(song);
   // No ClippingConfiguration in a browser: the page skips the trimmed start.
-  audio.onloadedmetadata = () => { if (song.startMs) audio.currentTime = song.startMs / 1000; };
+  audio.onloadedmetadata = () => {
+    const start = from || (song.startMs || 0) / 1000;
+    if (start) audio.currentTime = start;
+  };
   audio.play().catch((e) => {
     // Refused until the page has been clicked; a failure to load says so itself.
     if (e.name === 'NotAllowedError') draw();
@@ -50,16 +58,12 @@ function load(at) {
   document.dispatchEvent(new Event('roam-track'));
 }
 
-/* Tells the phone how far this track got, and lets it decide what that means. */
+/* Reports how far this track got. What that means is not decided here. */
 function leave(ended) {
   const song = current();
   if (!song || reported) return;
   reported = true;
-  const body = new URLSearchParams({
-    position: Math.round(position() * 1000), ended: ended ? 1 : 0,
-  });
-  // A beacon, because the last one is sent while the page is going away.
-  navigator.sendBeacon('/api/track/' + song.id + '/left', body);
+  backend.left(song, Math.round(position() * 1000), ended);
 }
 
 async function next(ended) {
@@ -79,6 +83,9 @@ function previous() {
 
 export function toggle() {
   if (!current()) return;
+  // A song that failed stays failed until it is loaded again: the sign-in ran
+  // out, or the signal did, and pressing play is how somebody says try now.
+  if (audio.error) { load(index, audio.currentTime); return; }
   if (audio.paused) audio.play().catch(() => {});
   else audio.pause();
 }
@@ -94,7 +101,7 @@ export async function love(song) {
 }
 
 function say(message) {
-  $('p-note').textContent = message || 'Streaming through your phone';
+  $('p-note').textContent = message || backend.NOTE;
   $('p-note').classList.toggle('error', !!message);
 }
 
@@ -128,9 +135,10 @@ function tick() {
 /* The keyboard's media keys, and the browser's own now-playing card. */
 function media(song) {
   if (!('mediaSession' in navigator)) return;
+  const art = backend.picture(song.artworkId);
   navigator.mediaSession.metadata = new MediaMetadata({
     title: song.title, artist: song.artist, album: song.album,
-    artwork: song.artworkId ? [{ src: '/api/artwork/' + song.artworkId + '?size=320' }] : [],
+    artwork: art ? [{ src: art }] : [],
   });
   navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
 }
@@ -141,19 +149,18 @@ audio.ontimeupdate = () => {
   const end = current()?.endMs;
   if (end && !audio.paused && audio.currentTime >= end / 1000) { next(true); return; }
   tick();
+  // Ten seconds in, so skipping through an album does not fetch every song.
+  if (!warmed && position() > 10 && queue.list[index + 1]) {
+    warmed = true;
+    backend.warm(queue.list[index + 1]);
+  }
 };
 audio.onerror = async () => {
   const song = current();
   if (!song || !audio.error) return;
   reported = true; // Nothing was heard, so there is nothing to count.
   draw();
-  // The element says only "failed". Asking for one byte says which: the
-  // phone's own reason, or a format this browser does not play.
-  let why = 'This browser cannot play that kind of file.';
-  try {
-    const res = await fetch('/api/stream/' + song.id, { headers: { Range: 'bytes=0-1' } });
-    if (!res.ok) why = (await res.json()).error;
-  } catch (e) { why = 'The phone is not answering.'; }
+  const why = await backend.whyNot(song) || 'This browser cannot play that kind of file.';
   if (current() === song) say('Could not play “' + song.title + '”. ' + why);
 };
 

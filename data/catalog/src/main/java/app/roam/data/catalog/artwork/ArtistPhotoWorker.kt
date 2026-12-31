@@ -17,6 +17,7 @@ import app.roam.core.datastore.SettingsRepository
 import app.roam.core.model.ArtworkSource
 import app.roam.core.model.Ids
 import app.roam.core.model.SourceType
+import app.roam.data.catalog.share.ShareLibraryWorker
 import app.roam.data.source.SourceProvider
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -126,6 +127,7 @@ class ArtistPhotoWorker @AssistedInject constructor(
 
         runLogoPass(root, provider, mayUpload)
         runBannerPass(root, provider, mayUpload)
+        if (fromSource + fromDeezer > 0) ShareLibraryWorker.enqueue(applicationContext)
         return Result.success(progress(fromSource, fromDeezer, attempted))
     }
 

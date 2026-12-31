@@ -1,7 +1,8 @@
 /*
- * What every screen needs: asking the phone, building elements, and drawing a
- * cover or a song. No framework -- see docs/WEB_INTERFACE.md, "Shape".
+ * What every screen needs: asking for the library, building elements, and
+ * drawing a cover. No framework -- see docs/WEB_INTERFACE.md, "Shape".
  */
+import * as backend from './backend.js';
 
 /*
  * Every call goes through here, so the gate has exactly one trigger: a 401.
@@ -10,16 +11,17 @@
 export async function api(path, options) {
   let res;
   try {
-    res = await fetch(path, options);
+    res = await backend.request(path, options);
   } catch (e) {
-    throw new Error('The phone is not answering. Is the web interface still on?');
+    // A failure with something to say is worth more than a guess at one.
+    throw e instanceof TypeError ? new Error(backend.UNREACHABLE) : e;
   }
   if (res.status === 401) {
     document.dispatchEvent(new Event('roam-locked'));
     throw new Locked();
   }
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || res.statusText);
+  const body = res.body;
+  if (res.status >= 400) throw new Error(body.error || 'Error ' + res.status);
   // Symmetric with the 401: a call that SUCCEEDS is the proof this browser is
   // in, whether or not the PIN was typed on this visit.
   document.dispatchEvent(new Event('roam-unlocked'));
@@ -74,9 +76,9 @@ export function cover(artworkId, name, shape) {
   const words = String(name || '').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean);
   const box = el('div', { class: 'cover ' + (shape || ''), 'aria-hidden': 'true' },
     words.slice(0, 2).map((w) => w[0].toUpperCase()).join(''));
-  if (artworkId) {
-    // 320 is the thumb the store already wrote; it falls back to the master.
-    const img = el('img', { src: '/api/artwork/' + artworkId + '?size=320', alt: '', loading: 'lazy' });
+  const src = backend.picture(artworkId);
+  if (src) {
+    const img = el('img', { src, alt: '', loading: 'lazy' });
     img.onerror = () => img.remove();
     box.append(img);
   }

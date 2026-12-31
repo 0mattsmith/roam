@@ -59,6 +59,12 @@ body{
   padding:0 20px;font:600 13.5px/1 inherit;font-family:inherit;cursor:pointer;
 }
 #pin-form button:hover{background:var(--teal-b)}
+.google{display:grid;gap:12px;justify-items:center;margin-top:18px}
+.google .client{
+  width:100%;background:var(--surface);border:1px solid var(--outline);border-radius:9px;
+  color:var(--hi);font:12.5px/1 ui-monospace,Consolas,monospace;padding:13px;
+}
+.google .client:focus{outline:none;border-color:var(--teal)}
 
 /* ---- chrome ---- */
 a{color:inherit;text-decoration:none}

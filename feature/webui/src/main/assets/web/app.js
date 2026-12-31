@@ -2,7 +2,8 @@
  * The frame: the gate, the tabs, the search box, and which screen is up.
  * Each screen is a module of its own; the address after the # says which.
  */
-import { api, Locked } from './ui.js';
+import * as backend from './backend.js';
+import { api, el, Locked } from './ui.js';
 import * as library from './library.js';
 import * as needs from './needs-a-look.js';
 import * as player from './player.js';
@@ -19,7 +20,7 @@ async function show() {
   const mine = ++turn;
   const [name, ...rest] = location.hash.slice(1).split('/');
   const arg = decodeURIComponent(rest.join('/'));
-  // Drawn off screen and swapped in when ready, so a slow phone shows the old
+  // Drawn off screen and swapped in when ready, so a slow answer shows the old
   // page a moment longer rather than a blank one, and an answer that arrives
   // after somebody has moved on is dropped.
   const next = document.createElement('div');
@@ -92,31 +93,19 @@ function gate(up) {
   if ($('gate').hidden === !up) return;
   $('gate').hidden = !up;
   $('app').hidden = up;
-  if (up) $('pin').focus();
+  if (!up) return;
+  $('gate-ask').replaceChildren(...backend.gate(el, start).filter(Boolean));
+  $('gate-ask').querySelector('input')?.focus();
 }
 document.addEventListener('roam-locked', () => gate(true));
 document.addEventListener('roam-unlocked', () => gate(false));
 
-$('pin-form').onsubmit = async (e) => {
-  e.preventDefault();
-  $('pin-error').hidden = true;
-  const res = await fetch('/api/pin', {
-    method: 'POST', body: new URLSearchParams({ pin: $('pin').value }),
-  }).catch(() => null);
-  if (!res || !res.ok) {
-    $('pin-error').textContent = res ? 'That is not the PIN.' : 'The phone is not answering.';
-    $('pin-error').hidden = false;
-    $('pin').value = '';
-    return;
-  }
-  start();
-};
-
 /* ------------------------------------------------------------------ start */
 
 async function start() {
-  show();
   try {
+    await backend.ready();
+    show();
     const { counts, library: size } = await api('/api/counts');
     $('library').textContent = size.tracks.toLocaleString() + ' songs';
     const n = counts['needs-look'] || 0;

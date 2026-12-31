@@ -1,0 +1,222 @@
+/*
+ * The library, out of the index the phone writes (docs/DESKTOP.md). Answers
+ * the same questions the phone's web server does, in the same shapes, so the
+ * screens cannot tell which one they are talking to.
+ *
+ * Pure: an index in, rows out. No Drive and no page, which is what lets
+ * desktop/test check it with nothing but node.
+ *
+ * The orders and the rules are LibraryQueries.kt's. A list that differs from
+ * the phone's is a bug here, not a choice.
+ */
+export const VERSION = 1;
+
+/* SQLite's order: nothing sorts before something, and text by its characters
+   rather than by a language's rules. */
+const by = (...keys) => (a, b) => {
+  for (const [key, down] of keys) {
+    const x = key(a) ?? null;
+    const y = key(b) ?? null;
+    if (x === y) continue;
+    const less = x === null || (y !== null && x < y);
+    return less === !down ? -1 : 1;
+  }
+  return 0;
+};
+const up = (key) => [key, false];
+const down = (key) => [key, true];
+const lower = (text) => (text || '').toLowerCase();
+
+const TRACKS = {
+  artist: by(up((t) => t.album.artist.sort), up((t) => t.album.sort), up((t) => t.disc), up((t) => t.track)),
+  album: by(up((t) => t.album.sort), up((t) => t.disc), up((t) => t.track)),
+  title: by(up((t) => lower(t.title))),
+  recent: by(down((t) => t.addedAt)),
+};
+const ALBUMS = {
+  artist: by(up((a) => a.artist.sort), up((a) => a.year)),
+  title: by(up((a) => a.sort)),
+  year: by(down((a) => a.year), up((a) => a.sort)),
+  recent: by(down((a) => a.addedAt)),
+};
+const ON_ALBUM = by(up((t) => t.disc), up((t) => t.track), up((t) => t.title));
+const ARTISTS = by(up((a) => a.sort));
+
+export class Library {
+  /* hasPicture(id) says whether a cover is on the source to be fetched. */
+  constructor(index, hasPicture) {
+    if (index.version > VERSION) {
+      throw new Error('The library was shared by a newer Roam than this one. Update this one to open it.');
+    }
+    this.hasPicture = hasPicture || (() => true);
+    this.artists = new Map(index.artists.map((a) => [a.id, { ...a, tracks: new Set(), albums: new Set() }]));
+    this.albums = new Map();
+    for (const a of index.albums) {
+      const artist = this.artists.get(a.artist);
+      if (artist) this.albums.set(a.id, { ...a, artist, tracks: [] });
+    }
+    this.tracks = new Map();
+    for (const t of index.tracks) {
+      const artist = this.artists.get(t.artist);
+      const album = this.albums.get(t.album);
+      if (!artist || !album || t.hidden) continue;
+      const track = { ...t, artist, album };
+      this.tracks.set(t.id, track);
+      album.tracks.push(track);
+      // An artist's songs are the ones they play on and the ones on records
+      // credited to them, and those of anyone grouped into them.
+      for (const who of [artist, album.artist]) {
+        who.tracks.add(track);
+        this.artists.get(who.group)?.tracks.add(track);
+      }
+    }
+    for (const album of this.albums.values()) {
+      album.tracks.sort(ON_ALBUM);
+      if (!album.tracks.length) continue;
+      album.artist.albums.add(album);
+      this.artists.get(album.artist.group)?.albums.add(album);
+    }
+    this.sorted = new Map();
+  }
+
+  /* Sorted once and kept: a list is asked for a page at a time. */
+  keep(key, make) {
+    if (!this.sorted.has(key)) this.sorted.set(key, make());
+    return this.sorted.get(key);
+  }
+
+  songList(sort, loved) {
+    return this.keep('songs/' + sort + '/' + loved, () =>
+      [...this.tracks.values()].filter((t) => !loved || t.loved).sort(TRACKS[sort] || TRACKS.artist));
+  }
+
+  albumList(sort) {
+    return this.keep('albums/' + sort, () =>
+      [...this.albums.values()].filter((a) => a.tracks.length).sort(ALBUMS[sort] || ALBUMS.artist));
+  }
+
+  artistList() {
+    return this.keep('artists', () =>
+      [...this.artists.values()].filter((a) => !a.group && a.tracks.size).sort(ARTISTS));
+  }
+
+  /* ---- what the screens are given ---- */
+
+  picture(...ids) { return ids.find((id) => id && this.hasPicture(id)); }
+
+  artistRow(a) {
+    return {
+      id: a.id, name: a.name, albumCount: a.albums.size, trackCount: a.tracks.size,
+      artworkId: this.picture(a.art), bannerId: this.picture(a.banner),
+    };
+  }
+
+  albumRow(a) {
+    return {
+      id: a.id, title: a.title, artist: a.artist.name, trackCount: a.tracks.length,
+      year: a.year, artworkId: this.picture(a.art),
+    };
+  }
+
+  songRow(t) {
+    return {
+      id: t.id, title: t.title, artist: t.artist.name, album: t.album.title, albumId: t.album.id,
+      albumArtist: t.album.artist.name, discs: Math.max(1, ...t.album.tracks.map((x) => x.disc || 1)),
+      trackNo: t.track, discNo: t.disc, durationMs: t.durationMs, artworkId: this.picture(t.art, t.album.art),
+      loved: !!t.loved, startMs: t.startMs, endMs: t.endMs,
+      // What it takes to fetch the audio without asking the phone.
+      file: t.file, size: t.size, name: t.name,
+    };
+  }
+
+  /* ---- questions ---- */
+
+  /* The phone's addresses, answered from memory. Null when there is no such thing. */
+  answer(path) {
+    const url = new URL(path, 'http://roam');
+    const [, , what, id, more] = url.pathname.split('/');
+    const q = url.searchParams;
+    const at = Number(q.get('offset')) || 0;
+    const page = (rows, row) => {
+      const limit = Number(q.get('limit')) || 50;
+      return { rows: rows.slice(at, at + limit).map((r) => this[row](r)), more: rows.length > at + limit };
+    };
+    switch (what) {
+      case 'counts': return { counts: {}, library: { tracks: this.tracks.size } };
+      case 'artists': return page(this.artistList(), 'artistRow');
+      case 'albums': return page(this.albumList(q.get('sort') || 'artist'), 'albumRow');
+      case 'songs': return page(this.songList(q.get('sort') || 'artist', false), 'songRow');
+      case 'loved': return page(this.songList(q.get('sort') || 'artist', true), 'songRow');
+      case 'artist': return this.artistPage(id);
+      case 'album': return this.albumPage(id);
+      case 'search': return this.search(q.get('q') || '');
+      case 'play': return this.queue(id, more);
+      default: return null;
+    }
+  }
+
+  artistPage(id) {
+    const artist = this.artists.get(id);
+    if (!artist) return null;
+    const theirs = (a) => a.id === id || a.group === id;
+    const newest = ALBUMS.year;
+    const guest = new Set([...artist.tracks].filter((t) => theirs(t.artist) && !theirs(t.album.artist)).map((t) => t.album));
+    return {
+      artist: this.artistRow(artist),
+      albums: [...artist.albums].sort(newest).map((a) => this.albumRow(a)),
+      appearsOn: [...guest].sort(newest).map((a) => this.albumRow(a)),
+    };
+  }
+
+  albumPage(id) {
+    const album = this.albums.get(id);
+    return album ? { album: this.albumRow(album), songs: album.tracks.map((t) => this.songRow(t)) } : null;
+  }
+
+  /* What STARTS with the term first, then what holds it in its own name, then
+     what was found by its artist or album. */
+  search(term, limit = 60) {
+    const want = lower(term.trim());
+    if (!want) return null;
+    const has = (text) => lower(text).includes(want);
+    const rank = (own) => (lower(own).startsWith(want) ? 0 : has(own) ? 1 : 2);
+    // A stable sort on lists already in order, so within a rank the order holds.
+    const ranked = (rows, own) => rows.map((r) => [rank(own(r)), r]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+
+    const aliases = new Set([...this.artists.values()].filter((a) => a.group && has(a.name)).map((a) => a.group));
+    // An artist found by an alias ranks with one found mid-name, as on the phone.
+    const artists = this.artistList().filter((a) => has(a.name) || aliases.has(a.id))
+      .map((a) => [lower(a.name).startsWith(want) ? 0 : 1, a]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const albums = ranked(this.albumList('artist').filter((a) => has(a.title) || has(a.artist.name)), (a) => a.title);
+    const songs = ranked(this.songList('artist', false)
+      .filter((t) => has(t.title) || has(t.artist.name) || has(t.album.title)), (t) => t.title);
+    return {
+      artists: artists.slice(0, limit).map((a) => this.artistRow(a)),
+      albums: albums.slice(0, limit).map((a) => this.albumRow(a)),
+      songs: songs.slice(0, limit).map((t) => this.songRow(t)),
+      artistCount: artists.length, albumCount: albums.length, songCount: songs.length,
+    };
+  }
+
+  queue(from, id, limit = 500) {
+    let songs;
+    if (from === 'artist') {
+      const artist = this.artists.get(id);
+      if (!artist) return null;
+      songs = [...artist.tracks].sort(TRACKS.album);
+    } else songs = shuffle(this.songList('artist', from === 'loved'));
+    return { rows: songs.slice(0, limit).map((t) => this.songRow(t)), more: false };
+  }
+}
+
+/* The car's shuffle (ShuffleEngine.kt): loved songs three times as likely to
+   come early, much-skipped ones half, and one heard lately held back. */
+export function shuffle(tracks, now = Date.now(), random = Math.random) {
+  return tracks.map((t) => {
+    let weight = t.loved ? 3 : 1;
+    if ((t.skips || 0) > 3) weight *= 0.5;
+    const days = t.lastPlayedAt ? (now - t.lastPlayedAt) / 86400000 : Infinity;
+    if (days < 14) weight *= 0.35 + 0.65 * (days / 14);
+    return [random() ** (1 / Math.max(weight, 0.01)), t];
+  }).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+}

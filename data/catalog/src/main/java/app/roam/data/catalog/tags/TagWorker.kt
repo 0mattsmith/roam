@@ -22,6 +22,7 @@ import app.roam.core.model.TagState
 import app.roam.data.catalog.artwork.ArtworkStore
 import app.roam.data.catalog.sync.ParsedTags
 import app.roam.data.catalog.sync.TagExtractor
+import app.roam.data.catalog.share.ShareLibraryWorker
 import app.roam.data.source.SourceProvider
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -120,6 +121,8 @@ class TagWorker @AssistedInject constructor(
 
         albums.recomputeRollups()
         artists.recomputeRollups()
+        // A pass that read nothing has nothing new to say.
+        if (done > 0) ShareLibraryWorker.enqueue(applicationContext)
         return Result.success(workDataOf(KEY_DONE to done, KEY_FAILED to failed))
     }
 

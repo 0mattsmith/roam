@@ -16,6 +16,7 @@ import app.roam.data.catalog.artwork.CoverApplier
 import app.roam.data.catalog.artwork.CoverReport
 import app.roam.data.catalog.metadata.DocApplier
 import app.roam.data.catalog.metadata.DocReport
+import app.roam.data.catalog.share.ShareLibraryWorker
 import app.roam.data.catalog.tags.TagWorker
 import app.roam.data.source.SourceProvider
 import dagger.assisted.Assisted
@@ -187,6 +188,9 @@ class SyncWorker @AssistedInject constructor(
         val wifiOnly = settings.settings.first().wifiOnlyForLargeTransfers
         TagWorker.enqueue(applicationContext, wifiOnly)
         ArtistPhotoWorker.enqueue(applicationContext, wifiOnly)
+        // Now, not after the tag pass: that one waits for wifi, and shares the
+        // library again itself when it is done.
+        ShareLibraryWorker.enqueue(applicationContext)
 
         return Result.success(
             workDataOf(

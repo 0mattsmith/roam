@@ -74,6 +74,18 @@ object DocNames {
 }
 
 /**
+ * Where Roam keeps what it shares between its own copies: the library index
+ * and the pictures it names (docs/DESKTOP.md). In the music folder's root.
+ *
+ * Not music, so no source may crawl it or offer it as a folder to file an
+ * album in. There is a band called Roam, and with the punctuation looked past,
+ * this would answer to their name.
+ */
+object RoamFolder {
+    const val NAME = ".roam"
+}
+
+/**
  * Album cover filenames the crawl recognises.
  *
  * Lives here rather than in `:data:catalog` because the crawl needs it and the
