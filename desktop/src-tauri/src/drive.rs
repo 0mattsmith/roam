@@ -3,16 +3,21 @@
 //!
 //!   files?q=...               files.list, as it comes
 //!   media/<id>                a whole small file
+//!   meta/<id>                 its name and the folder it is in
 //!   picture/<id>              the same, kept on disk
 //!   audio/<id>?size=&type=    a piece of a song
 
 use std::sync::Mutex;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::StatusCode;
 use tauri::http::{Request, Response};
 use tauri::{AppHandle, Manager, State};
 
 use crate::auth::{host, Auth, Refused};
+
+const FILES: &str = "https://www.googleapis.com/drive/v3/files";
+const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
 
 /// How much of a song one request gets. An answer here is whole before the
 /// page sees any of it, so the first is small: it is what a song starts on.
@@ -38,14 +43,14 @@ pub async fn answer(app: &AppHandle, request: Request<Vec<u8>>) -> Answer {
     let path = uri.path().trim_start_matches('/').to_string();
     let query = uri.query().unwrap_or("").to_string();
     let (kind, id) = path.split_once('/').unwrap_or((&path, ""));
-    // Into a URL and a file name, so nothing but what Drive ids are made of.
-    if kind != "files" && (id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) {
+    if kind != "files" && !is_id(id) {
         return failed(404, "No such thing");
     }
     let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
     let result = match kind {
         "files" => get(app, &format!("?{query}"), None).await.map(|b| ok(b, "application/json")),
         "media" => get(app, &format!("/{id}?alt=media"), None).await.map(|b| ok(b, "application/octet-stream")),
+        "meta" => get(app, &format!("/{id}?fields=id,name,parents"), None).await.map(|b| ok(b, "application/json")),
         "picture" => picture(app, id).await,
         "audio" => audio(app, id, &query, range.as_deref()).await,
         _ => Ok(failed(404, "No such thing")),
@@ -53,22 +58,25 @@ pub async fn answer(app: &AppHandle, request: Request<Vec<u8>>) -> Answer {
     result.unwrap_or_else(|e| e)
 }
 
-/// Drive's answer, or the answer to give the page instead of it.
-async fn get(app: &AppHandle, what: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>, Answer> {
+/// What went wrong, as a status and something to say.
+type Trouble = (u16, String);
+
+/// Drive's answer to a request, signed in. Built by a closure because it may
+/// have to be sent twice.
+async fn ask(
+    app: &AppHandle,
+    build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+) -> Result<Vec<u8>, Trouble> {
     let auth = app.state::<Auth>();
     let http = app.state::<Drive>().http.clone();
+    let offline = |_| (503, "Google Drive is not answering. Is this computer online?".to_string());
     let mut turned_down: Option<String> = None;
     loop {
         let token = auth.token(turned_down.as_deref()).await.map_err(|why| match why {
-            Refused::SignedOut => failed(401, "Signed out"),
-            Refused::Unreachable(message) => failed(503, &message),
+            Refused::SignedOut => (401, "Signed out".to_string()),
+            Refused::Unreachable(message) => (503, message),
         })?;
-        let mut ask = http.get(host("https://www.googleapis.com/drive/v3/files") + what).bearer_auth(&token);
-        if let Some((from, to)) = range {
-            ask = ask.header("Range", format!("bytes={from}-{to}"));
-        }
-        let offline = |_| failed(503, "Google Drive is not answering. Is this computer online?");
-        let res = ask.send().await.map_err(offline)?;
+        let res = build(&http).bearer_auth(&token).send().await.map_err(offline)?;
         // Once more with a new token: the old one may have been ended early.
         if res.status() == StatusCode::UNAUTHORIZED && turned_down.is_none() {
             turned_down = Some(token);
@@ -79,12 +87,25 @@ async fn get(app: &AppHandle, what: &str, range: Option<(u64, u64)>) -> Result<V
             let body: serde_json::Value = res.json().await.unwrap_or_default();
             let said = body["error"]["message"].as_str().unwrap_or("no reason given");
             return Err(match status {
-                404 => failed(404, "It is not on Drive any more. Sync the phone to catch up."),
-                _ => failed(status, &format!("Google Drive said: {said}")),
+                404 => (404, "It is not on Drive any more. Sync the phone to catch up.".into()),
+                _ => (status, format!("Google Drive said: {said}")),
             });
         }
         return res.bytes().await.map(|b| b.to_vec()).map_err(offline);
     }
+}
+
+/// The same for a file or a listing, with the answer to give the page if not.
+async fn get(app: &AppHandle, what: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>, Answer> {
+    ask(app, |http| {
+        let request = http.get(host(FILES) + what);
+        match range {
+            Some((from, to)) => request.header("Range", format!("bytes={from}-{to}")),
+            None => request,
+        }
+    })
+    .await
+    .map_err(|(status, message)| failed(status, &message))
 }
 
 /// Kept for good. Roam names a picture by the hash of what is in it, so the
@@ -161,7 +182,7 @@ fn piece(range: Option<&str>, size: u64) -> Option<(u64, u64)> {
 pub async fn warm(app: AppHandle, drive: State<'_, Drive>, id: String, size: u64) -> Result<(), String> {
     let Some((from, to)) = piece(None, size) else { return Ok(()) };
     let path = format!("/{id}?alt=media");
-    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+    if !is_id(&id) {
         return Ok(());
     }
     // Only a head start: if it fails, the song asks for itself.
@@ -171,6 +192,93 @@ pub async fn warm(app: AppHandle, drive: State<'_, Drive>, id: String, size: u64
         }
     }
     Ok(())
+}
+
+/// They go into a URL and a file name, so nothing but what Drive makes them of.
+fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+// ---- writing ---------------------------------------------------------------
+//
+// Three things and no more, and none of them is delete. What a picture or a song
+// holds cannot be replaced from here at all: a cover that is changed is renamed
+// aside and a new file put beside it (invariant 6d in CLAUDE.md).
+
+/// Writes one of Roam's own documents: over file `id`, or as a new file in
+/// `parent`. Answers with the file's id.
+#[tauri::command]
+pub async fn save_json(
+    app: AppHandle,
+    id: Option<String>,
+    parent: Option<String>,
+    name: String,
+    text: String,
+) -> Result<String, String> {
+    if !name.to_lowercase().ends_with(".json") {
+        return Err("Only a .json file can be written over.".into());
+    }
+    match (id, parent) {
+        (Some(id), _) if is_id(&id) => {
+            let url = format!("{}/{id}?uploadType=media&fields=id", host(UPLOAD));
+            ask(&app, |http| http.patch(&url).header("Content-Type", "application/json").body(text.clone()))
+                .await
+                .map(|_| id)
+                .map_err(told)
+        }
+        (None, Some(parent)) => create(&app, &parent, &name, "application/json", text.into_bytes()).await,
+        _ => Err("There is nowhere to write that.".into()),
+    }
+}
+
+/// Puts a new picture in a folder, beside whatever is there.
+#[tauri::command]
+pub async fn add_picture(app: AppHandle, parent: String, name: String, data: String) -> Result<String, String> {
+    let bytes = STANDARD.decode(data).map_err(|_| "That picture did not arrive whole.")?;
+    let kind = if name.to_lowercase().ends_with(".png") { "image/png" } else { "image/jpeg" };
+    create(&app, &parent, &name, kind, bytes).await
+}
+
+#[tauri::command]
+pub async fn rename(app: AppHandle, id: String, name: String) -> Result<(), String> {
+    if !is_id(&id) || name.trim().is_empty() {
+        return Err("There is no such file.".into());
+    }
+    let url = format!("{}/{id}?fields=id", host(FILES));
+    ask(&app, |http| http.patch(&url).json(&serde_json::json!({ "name": name }))).await.map(|_| ()).map_err(told)
+}
+
+async fn create(app: &AppHandle, parent: &str, name: &str, kind: &str, bytes: Vec<u8>) -> Result<String, String> {
+    if !is_id(parent) {
+        return Err("There is no such folder.".into());
+    }
+    let (edge, body) = upload(&serde_json::json!({ "name": name, "parents": [parent] }), kind, &bytes);
+    let url = format!("{}?uploadType=multipart&fields=id", host(UPLOAD));
+    let answer = ask(app, |http| {
+        http.post(&url).header("Content-Type", format!("multipart/related; boundary={edge}")).body(body.clone())
+    })
+    .await
+    .map_err(told)?;
+    let made: serde_json::Value = serde_json::from_slice(&answer).unwrap_or_default();
+    made["id"].as_str().map(str::to_string).ok_or_else(|| "Google Drive did not say what it saved.".into())
+}
+
+/// A file and what it is called, in one request, as Drive wants them.
+fn upload(about: &serde_json::Value, kind: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    // Long and random enough not to turn up inside a picture.
+    let edge = format!("roam{:032x}", rand::random::<u128>());
+    let mut body = format!(
+        "--{edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{about}\r\n--{edge}\r\nContent-Type: {kind}\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{edge}--\r\n").as_bytes());
+    (edge, body)
+}
+
+/// For the page, which knows this one word: the gate goes up on it.
+fn told((status, message): Trouble) -> String {
+    if status == 401 { "signed out".into() } else { message }
 }
 
 fn ok(bytes: Vec<u8>, kind: &str) -> Answer {
@@ -203,6 +311,16 @@ mod tests {
         assert_eq!(piece(Some("bytes=5-9"), size), Some((5, 9)));
         assert_eq!(piece(Some("bytes=-500"), size), Some((size - 500, size - 1)));
         assert_eq!(piece(Some("bytes=0-"), 100), Some((0, 99)));
+    }
+
+    #[test]
+    fn an_upload_is_its_name_then_its_bytes() {
+        let (edge, body) = upload(&serde_json::json!({ "name": "cover.jpg" }), "image/jpeg", b"\xff\xd8");
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.starts_with(&format!("--{edge}\r\n")));
+        assert!(text.contains("{\"name\":\"cover.jpg\"}"));
+        assert!(body.ends_with(format!("\r\n--{edge}--\r\n").as_bytes()));
+        assert!(body.windows(6).any(|w| w == b"\r\n\r\n\xff\xd8"));
     }
 
     #[test]

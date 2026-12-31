@@ -306,6 +306,7 @@ jobs:
       - name: Test
         run: |
           node test/library-index.test.js
+          node test/editing.test.js
           node build.mjs
           cd src-tauri && cargo test --locked
 

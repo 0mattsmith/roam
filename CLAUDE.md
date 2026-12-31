@@ -20,6 +20,7 @@ python tools/webui-preview.py    # a pretend phone: the web front end at localho
 python desktop/serve.py          # the desktop version: the same screens, straight from Drive
 cd desktop && npx @tauri-apps/cli@2 dev   # the desktop app itself; needs Rust
 python desktop/art.py            # redraw the desktop icon and the installer's pictures
+node desktop/test/editing.test.js         # what its editor writes
 node desktop/test/library-index.test.js   # its copy of the library's rules
 python tools/webui-icons.py      # regenerate the web icons from the launcher mark
 ```
@@ -620,6 +621,9 @@ argued about mid-flight:
 | The desktop shows initials where the phone has covers | `ShareCoversWorker` waits for wifi, and the first run has every picture to send. The next sync carries on where it stopped |
 | The desktop asks for a sign-in every week | The Google project is still marked Testing, and Google ends every refresh token after seven days. Google Cloud -> Audience -> Publish app |
 | Part of the desktop's top bar will not drag the window | It is a new element without `data-tauri-drag-region`. Tauri looks at what is under the pointer, not at its parents |
+| A folder on Drive holds several copies of `album.json` or a `.lrc` | `findInFolder` was listing only images, so nothing that was not one was ever found and each write added another. It lists every file now. `DocApplier.onePerFolder` merges the indexes on the next sync and renames the spares `album.json.old` |
+| An edit made on the desktop does not reach a track | The phone holds its own correction for it. The desktop stamps `edited_at` on those entries, from the index's `edited` flag, and `DocApplier` lets go of the correction for a stamped one |
+| An edit on the desktop reverts after a while | The phone shared a newer index without having read album.json: its sync failed, or the document pass did. `edits.js` lets go of an edit ten minutes after it, by the index's own time |
 | Two `.roam` folders on Drive | Two things made it at once; Drive allows it. The covers worker is started BY the library worker, after it, for that reason |
 | The phone's web page and the desktop's behave differently | Only `backend.js` may differ. Anything else naming `/api/` or Drive has leaked out of it |
 | Settings says tracks have lost their artist or album row | Parents were inserted and pruned before the track pointed at them: an edit outside a transaction, with a sync finishing in the gap. Insert, repoint and prune belong in ONE `withTransaction`. `CatalogWriter.refileOrphans` mends what is already broken at the end of each clean sync |

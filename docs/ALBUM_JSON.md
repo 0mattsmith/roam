@@ -234,6 +234,7 @@ conventions it already uses: `artist.jpg`, `folder.jpg`, `banner.jpg`,
 | `album_sort` / `album_artist_sort` | string | no | How the album files. See "How this maps onto tags". |
 | `cover_art` | string | no | Relative to the album folder. Defaults `cover.jpg`. |
 | `previous_artwork` | array | no | Covers this album has had before. See "Previous artwork". |
+| `edited_at` | string | no | When the desktop's editor last saved this. See "Edited on the desktop". |
 | `tracks` | array | yes | May be empty. |
 
 ### Each entry
@@ -255,6 +256,28 @@ or stale. Files get dropped in without the index being updated.
 
 `null` here means no lyrics are known — NOT that nobody has looked. That
 distinction lives in the track file, as `lyrics_checked`.
+
+### Edited on the desktop
+
+A correction typed on the phone outranks this file, because the file may not
+have caught up with it. The desktop's editor breaks that: what it writes is
+later, by the same person, and made while looking at the phone's own values. So
+it stamps `edited_at`, on the album and on each entry whose track the phone
+holds a correction for, and there the file wins. With the album's stamp the
+phone also takes `is_compilation`, and an absent `year` as an emptied one.
+
+The phone leaves it out whenever it writes the index itself, and is then the
+latest word again.
+
+### More than one `album.json`
+
+Drive allows two files of one name, and until the end of 2026 Roam made them:
+its lookup saw only images, so every write added a copy. Each download of an
+album left an index of one track. Reading a folder with several, the phone and
+the desktop both merge them -- the newest speaks for the album, and a track
+comes from the newest copy that lists it -- into the newest file, and rename the
+others `album.json.old`, `album.json.old2`. Nothing reads those and nothing
+deletes them.
 
 ### Tracks Roam does not open
 

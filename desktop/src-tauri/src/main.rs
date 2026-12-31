@@ -34,6 +34,9 @@ fn main() {
             auth::sign_in,
             auth::forget_client,
             drive::warm,
+            drive::save_json,
+            drive::add_picture,
+            drive::rename,
             update::check_update,
             update::install_update,
         ])

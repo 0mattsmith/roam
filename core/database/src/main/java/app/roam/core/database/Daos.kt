@@ -379,6 +379,10 @@ interface TrackDao {
     @Query("UPDATE tracks SET fromDoc = 1, userEdited = 0 WHERE id IN (:ids)")
     suspend fun markWrittenToDoc(ids: List<Long>)
 
+    /** Lets the document apply to tracks corrected here before it was. See DocApplier. */
+    @Query("UPDATE tracks SET userEdited = 0 WHERE id IN (:ids)")
+    suspend fun releaseUserEdit(ids: List<Long>)
+
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun byId(id: Long): TrackEntity?
 
@@ -1085,7 +1089,7 @@ interface AlbumDao {
      * an IF MISSING variant.
      */
     @Query("UPDATE albums SET year = :year WHERE id = :albumId")
-    suspend fun setYear(albumId: Long, year: Int)
+    suspend fun setYear(albumId: Long, year: Int?)
 
     /**
      * Forgets Roam's cover. Does NOT delete cover.jpg from the source -- that

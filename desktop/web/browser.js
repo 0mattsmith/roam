@@ -76,6 +76,9 @@ export async function drive(path, params) {
   return res;
 }
 
+/* Looking only: this sign-in cannot write. */
+export const canEdit = false;
+
 /* ------------------------------------------------------- audio and pictures */
 
 /* An <audio> or an <img> cannot send a sign-in, so a service worker does: see

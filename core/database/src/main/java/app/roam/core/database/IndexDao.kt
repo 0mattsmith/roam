@@ -53,6 +53,10 @@ data class IndexTrackRow(
     val skipCount: Int,
     val lastPlayedAt: Long?,
     val addedAt: Long,
+    /** Nobody has vouched for the title; see [DocTrackRow.isGuess]. */
+    val guess: Boolean,
+    /** Corrected on the phone, and not in a document yet. */
+    val edited: Boolean,
 )
 
 /**
@@ -83,7 +87,9 @@ interface IndexDao {
         SELECT id, remoteId, title, artistId, albumId, trackNo, discNo, year,
                originalYear, genre, durationMs, sizeBytes, fileName, folderPath,
                artworkId, startMs, endMs, volumePercent, loudnessLufs, hidden,
-               loved, lovedAt, playCount, skipCount, lastPlayedAt, addedAt
+               loved, lovedAt, playCount, skipCount, lastPlayedAt, addedAt,
+               (userEdited = 0 AND fromDoc = 0 AND tagState != 'OK') AS guess,
+               userEdited AS edited
         FROM tracks WHERE missing = 0 AND id > :after ORDER BY id LIMIT :limit
     """)
     suspend fun tracksAfter(after: Long, limit: Int): List<IndexTrackRow>

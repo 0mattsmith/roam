@@ -118,6 +118,12 @@ select{height:40px;padding:0 12px;border-radius:10px;background:var(--raise);bor
 }
 .icon:hover{color:var(--hi);background:var(--high)}
 .icon svg,.glyph svg{width:18px;height:18px;fill:currentColor}
+.icon.edit svg,.btn.edit svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+/* Kept out of the way until the row is pointed at, and never of a keyboard's. */
+.songs .edit{opacity:0}
+tr:hover .edit,.songs .edit:focus-visible{opacity:1}
+.songs:has(.edit) .act{width:104px}
+a.row:hover{background:var(--raise)}
 .heart svg{fill:none;stroke:currentColor;stroke-width:2}
 .heart.on{color:var(--teal)}
 .heart.on svg{fill:currentColor}

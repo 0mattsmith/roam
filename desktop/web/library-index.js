@@ -142,7 +142,8 @@ export class Library {
       return { rows: rows.slice(at, at + limit).map((r) => this[row](r)), more: rows.length > at + limit };
     };
     switch (what) {
-      case 'counts': return { counts: {}, library: { tracks: this.tracks.size } };
+      case 'counts': return { counts: this.counts(), library: { tracks: this.tracks.size } };
+      case 'job': return this.job(id, at, Number(q.get('limit')) || 50);
       case 'artists': return page(this.artistList(), 'artistRow');
       case 'albums': return page(this.albumList(q.get('sort') || 'artist'), 'albumRow');
       case 'songs': return page(this.songList(q.get('sort') || 'artist', false), 'songRow');
@@ -153,6 +154,64 @@ export class Library {
       case 'play': return this.queue(id, more);
       default: return null;
     }
+  }
+
+  /* What wants doing, as the phone counts it. "Frozen" and "missing" are about
+     the phone's own database, so only the phone can say. */
+  jobs() {
+    const songs = () => this.songList('artist', false);
+    return {
+      'needs-look': () => songs().filter((t) => t.guess),
+      'no-year': () => songs().filter((t) => !t.year),
+      'no-genre': () => songs().filter((t) => !(t.genre || '').trim()),
+      'no-cover': () => this.albumList('artist').filter((a) => !a.art),
+    };
+  }
+
+  jobRows(slug) { return this.keep('job/' + slug, this.jobs()[slug]); }
+
+  counts() {
+    return Object.fromEntries(Object.keys(this.jobs()).map((slug) => [slug, this.jobRows(slug).length]));
+  }
+
+  job(slug, at, limit) {
+    if (!(slug in this.jobs())) return null;
+    const rows = this.jobRows(slug);
+    const albums = slug === 'no-cover';
+    return {
+      job: slug, kind: albums ? 'albums' : 'tracks', total: rows.length, offset: at,
+      rows: rows.slice(at, at + limit).map((r) => (albums
+        ? { ...this.albumRow(r), albumId: r.id, folderPath: r.tracks[0].folder }
+        : { ...this.songRow(r), year: r.year, genre: r.genre, tagState: r.guess ? 'PATH_INFERRED' : 'OK' })),
+    };
+  }
+
+  /* An album as the editor starts from it: the values themselves, and every
+     genre the library already uses. */
+  forEditing(id) {
+    const album = this.albums.get(id);
+    if (!album?.tracks.length) return null;
+    // An album has one year and one genre list in its document. Where tags
+    // disagree, what most of its songs say is the best start.
+    const most = (of) => {
+      const n = new Map();
+      for (const t of album.tracks) if (of(t)) n.set(of(t), (n.get(of(t)) || 0) + 1);
+      return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+    };
+    return {
+      id, title: album.title, artist: album.artist.name, compilation: !!album.compilation,
+      year: most((t) => t.year) || album.year, originalYear: most((t) => t.originalYear), genre: most((t) => t.genre) || '',
+      artworkId: this.picture(album.art),
+      tracks: album.tracks.map((t) => ({
+        id: t.id, title: t.title, artist: t.artist.name, disc: t.disc, track: t.track, guess: !!t.guess, edited: !!t.edited,
+        file: t.file, name: t.name, folder: t.folder, durationMs: t.durationMs, startMs: t.startMs, endMs: t.endMs,
+      })),
+    };
+  }
+
+  genres() {
+    return this.keep('genres', () => [...new Set([...this.tracks.values()].flatMap((t) => (t.genre || '').split(/[;,/]/))
+      .map((g) => g.trim()).filter(Boolean))].sort());
   }
 
   artistPage(id) {

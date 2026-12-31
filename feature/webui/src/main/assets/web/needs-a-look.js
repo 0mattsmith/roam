@@ -4,6 +4,7 @@
  * The COPY lives here rather than in the API, so changing a word does not mean
  * recompiling an Android module. The server sends counts and rows.
  */
+import * as backend from './backend.js';
 import { api, cover, el } from './ui.js';
 
 const JOBS = [
@@ -32,7 +33,7 @@ async function counts(view) {
   const body = await api('/api/counts');
   view.replaceChildren(
     el('div', { class: 'head' }, el('h1', {}, 'Needs a look')),
-    el('div', { class: 'queue' }, JOBS.map((job) => {
+    el('div', { class: 'queue' }, JOBS.filter((job) => job.slug in body.counts).map((job) => {
       const n = body.counts[job.slug] || 0;
       return el('a', { class: 'job ' + (n === 0 ? 'done' : job.tone), href: '#needs-a-look/' + job.slug },
         el('div', { class: 'num' }, n.toLocaleString()),
@@ -58,7 +59,10 @@ async function rows(job, offset, view) {
       offset + shown < body.total ? el('a', { class: 'btn', href: page(offset + LIMIT) }, 'Next →') : null));
 }
 
-const line = (art, title, sub, gap, chip) => el('div', { class: 'row' }, art,
+/* A link to the editor where there is one. */
+const line = (row, art, title, sub, gap, chip) => el(backend.editLink ? 'a' : 'div', {
+  class: 'row', href: backend.editLink?.(row.albumId, row.id),
+}, art,
   el('div', { class: 'who' }, el('div', { class: 't1' }, title), el('div', { class: 't2' }, sub)),
   el('div', { class: 'gap' }, gap), chip);
 
@@ -71,13 +75,13 @@ function trackRow(row, slug) {
   if (slug === 'missing') gaps.push('file not found');
   if (row.tagState === 'PATH_INFERRED') gaps.push('title from the filename');
   const state = { FAILED: 'failed', PATH_INFERRED: 'filename', PENDING: 'pending' }[row.tagState];
-  return line(cover(row.artworkId, row.album, 'small'), row.title, row.artist + ' · ' + row.album,
+  return line(row, cover(row.artworkId, row.album, 'small'), row.title, row.artist + ' · ' + row.album,
     gaps.join(', '), state ? el('span', { class: 'chip guess' }, state) : null);
 }
 
 function albumRow(row) {
   // The folder is the actionable part: it is where a cover.jpg would go.
-  return line(cover(null, row.title, 'small'), row.title,
+  return line(row, cover(null, row.title, 'small'), row.title,
     [row.artist, row.trackCount + ' tracks', row.year].filter(Boolean).join(' · '),
     row.folderPath || 'no folder on record');
 }

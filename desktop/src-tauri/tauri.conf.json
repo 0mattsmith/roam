@@ -26,7 +26,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: roamdrive: http://roamdrive.localhost; media-src roamdrive: http://roamdrive.localhost; connect-src 'self' ipc: http://ipc.localhost roamdrive: http://roamdrive.localhost; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; img-src 'self' data: blob: roamdrive: http://roamdrive.localhost; media-src roamdrive: http://roamdrive.localhost; connect-src 'self' ipc: http://ipc.localhost roamdrive: http://roamdrive.localhost; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

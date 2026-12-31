@@ -1,4 +1,5 @@
 /* The library's screens: the four tabs, an artist, an album, and search. */
+import * as backend from './backend.js';
 import { api, clock, count, cover, el, icon, iconButton, scroller, span } from './ui.js';
 import { isCurrent, isPlaying, love, play, playFrom, toggle } from './player.js';
 
@@ -51,6 +52,12 @@ function songTable(rows, options) {
   return { table, draw };
 }
 
+/* Where the library can be edited: the album's page in the editor, at one song. */
+function editSong(song) {
+  const href = backend.editLink?.(song.albumId, song.id);
+  return href ? el('a', { class: 'icon edit', href, 'aria-label': 'Edit ' + song.title, title: 'Edit' }, icon('edit')) : null;
+}
+
 function songRow(song, album, start, at) {
   const number = album ? song.trackNo || '' : at + 1;
   const button = el('button', { class: 'go', onclick: start });
@@ -63,7 +70,7 @@ function songRow(song, album, start, at) {
     el('td', {}, el('div', { class: 'title' }, album ? null : cover(song.artworkId, song.album, 'small'), who)),
     album ? null : el('td', { class: 'wide' }, el('a', { href: '#album/' + song.albumId }, song.album)),
     el('td', { class: 'time' }, clock(span(song))),
-    el('td', { class: 'act' }, heart));
+    el('td', { class: 'act' }, editSong(song), heart));
 
   row.refresh = () => {
     const playing = isPlaying(song);
@@ -212,7 +219,8 @@ export async function album(id, view) {
           [a.artist, a.year, count(songs.length, 'song'), clock(total)].filter(Boolean).join(' · ')),
         songs.length ? el('div', { class: 'actions' },
           button('Play', 'play', () => play(songs, 0), true),
-          button('Shuffle', 'shuffle', shuffled)) : null)),
+          button('Shuffle', 'shuffle', shuffled),
+          backend.editLink?.(id) ? el('a', { class: 'btn edit', href: backend.editLink(id) }, icon('edit'), 'Edit') : null) : null)),
     songs.length ? songTable(songs, { album: true }).table
       : el('p', { class: 'empty' }, 'Every track on this album has been removed from the library.'));
 }

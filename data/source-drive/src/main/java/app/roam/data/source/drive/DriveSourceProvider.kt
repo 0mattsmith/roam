@@ -175,13 +175,23 @@ class DriveSourceProvider @Inject constructor(
     }
 
     /**
-     * Asks for the folder's images and matches the name locally, because
+     * Asks for the folder's files and matches the name locally, because
      * Drive's `name =` is case-sensitive and real libraries contain both
      * `folder.jpg` and `Folder.jpg`. Same single request either way.
+     *
+     * Every file, not only the images. It listed images for as long as artwork
+     * was all anyone looked for, and then album.json and the lyrics came to ask
+     * here too: they were never found, so each write put another copy beside
+     * the last.
      */
     override suspend fun findInFolder(folderId: String, names: List<String>): RemoteFile? {
-        val wanted = names.map { it.lowercase() }.toSet()
-        return listImages(folderId).firstOrNull { it.name.lowercase() in wanted }
+        val wanted = names.map { it.lowercase() }
+        return listFiles(folderId)
+            .filter { it.name.lowercase() in wanted }
+            .minWithOrNull(
+                compareBy<RemoteFile> { wanted.indexOf(it.name.lowercase()) }
+                    .thenByDescending { it.modifiedAt }
+            )
     }
 
     override suspend fun listFolders(parentId: String): List<String> =
@@ -281,6 +291,7 @@ class DriveSourceProvider @Inject constructor(
             "wav" -> "audio/wav"
             "aiff" -> "audio/aiff"
             "lrc", "txt" -> "text/plain"
+            "json" -> "application/json"
             else -> "application/octet-stream"
         }
 

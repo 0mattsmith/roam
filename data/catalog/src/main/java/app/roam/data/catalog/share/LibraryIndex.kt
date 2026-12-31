@@ -92,6 +92,8 @@ class LibraryIndex(private val out: Writer) {
         // Rounded: a float printed as a double is sixteen digits of nothing.
         .some("lufs", t.loudnessLufs?.takeIf { it.isFinite() }?.let { Math.round(it * 100) / 100.0 })
         .some("hidden", t.hidden)
+        .some("guess", t.guess)
+        .some("edited", t.edited)
         .some("loved", t.loved)
         .some("lovedAt", t.lovedAt)
         .some("plays", t.playCount.takeIf { it != 0 })

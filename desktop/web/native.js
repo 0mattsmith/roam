@@ -14,6 +14,7 @@ export class SignedOut extends Error {}
 /* ---------------------------------------------------------------- signing in */
 
 let hasClient = false;
+let asksMore = false;
 
 export function gate(el, open) {
   const error = el('p', { class: 'error', role: 'alert', hidden: true });
@@ -36,6 +37,7 @@ export function gate(el, open) {
     try {
       await invoke('sign_in', hasClient ? {} : { clientId: id.value, clientSecret: secret.value });
       hasClient = true;
+      asksMore = false;
       open();
     } catch (why) {
       // Pressed again: the newer attempt is the one still waiting.
@@ -52,7 +54,8 @@ export function gate(el, open) {
   } }, 'Use a different client ID') : null;
 
   return [
-    el('p', {}, hasClient ? 'Google needs you to sign in again.' : 'Sign in with the Google account your music is on.'),
+    el('p', {}, asksMore ? 'Roam can edit your library now, so Google has to ask you once more.'
+      : hasClient ? 'Google needs you to sign in again.' : 'Sign in with the Google account your music is on.'),
     el('form', { class: 'google', onsubmit: submit }, id, secret, button),
     error, keep, another,
   ];
@@ -67,6 +70,30 @@ export async function drive(path, params) {
   if (!res.ok) throw new Error((await res.json()).error);
   return res;
 }
+
+/* A file's own name and the folder it is in. */
+export async function whereIs(file) {
+  const res = await fetch(DRIVE + 'meta/' + file);
+  if (res.status === 401) throw new SignedOut();
+  if (!res.ok) throw new Error((await res.json()).error);
+  return res.json();
+}
+
+/* ------------------------------------------------------------------- writing */
+
+export const canEdit = true;
+
+async function write(command, fields) {
+  try { return await invoke(command, fields); } catch (why) {
+    throw why === 'signed out' ? new SignedOut() : new Error(String(why));
+  }
+}
+
+/* Over the file `id`, or as a new one in the folder `parent`. */
+export const saveJson = (id, parent, name, text) => write('save_json', { id, parent, name, text });
+/* data is base64. Always a new file: nothing here replaces a picture. */
+export const addPicture = (parent, name, data) => write('add_picture', { parent, name, data });
+export const rename = (id, name) => write('rename', { id, name });
 
 export const picture = (file) => DRIVE + 'picture/' + file;
 export const audio = (song, type) => DRIVE + 'audio/' + song.file + '?' + new URLSearchParams({ size: song.size, type });
@@ -86,7 +113,9 @@ export async function whyNot(song, type) {
 export async function ready() {
   frame();
   updates();
-  hasClient = (await invoke('auth_state')).has_client;
+  const state = await invoke('auth_state');
+  hasClient = state.has_client;
+  asksMore = state.asks_more;
 }
 
 /* ------------------------------------------------------------------- updates */

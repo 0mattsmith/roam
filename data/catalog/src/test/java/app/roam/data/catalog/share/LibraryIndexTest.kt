@@ -28,6 +28,7 @@ class LibraryIndexTest {
         artworkId = null, startMs = null, endMs = null, volumePercent = 0,
         loudnessLufs = -9.123456f, hidden = hidden, loved = loved, lovedAt = null,
         playCount = 0, skipCount = 0, lastPlayedAt = null, addedAt = 3,
+        guess = false, edited = loved,
     )
 
     private fun write(vararg batches: List<IndexTrackRow>): String = StringWriter().also { out ->
@@ -60,6 +61,8 @@ class LibraryIndexTest {
         assertFalse(rows.getJSONObject(0).has("loved"))
         assertTrue(rows.getJSONObject(1).getBoolean("loved"))
         assertFalse(rows.getJSONObject(1).has("plays"))
+        assertTrue(rows.getJSONObject(1).getBoolean("edited"))
+        assertFalse(rows.getJSONObject(1).has("guess"))
         assertEquals(-9.12, rows.getJSONObject(0).getDouble("lufs"), 0.0001)
     }
 

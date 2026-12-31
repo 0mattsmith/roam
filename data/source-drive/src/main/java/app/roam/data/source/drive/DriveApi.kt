@@ -14,6 +14,7 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Streaming
+import java.time.Instant
 
 @Serializable
 data class DriveFile(
@@ -31,7 +32,7 @@ data class DriveFile(
         sizeBytes = size?.toLongOrNull() ?: 0L,
         mimeType = mimeType,
         revision = md5Checksum,
-        modifiedAt = 0L,
+        modifiedAt = modifiedTime?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L,
         kind = kind,
     )
 }

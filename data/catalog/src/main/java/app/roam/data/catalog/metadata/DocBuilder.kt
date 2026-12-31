@@ -32,7 +32,11 @@ object DocBuilder {
         "schema", "modified", "musicbrainz_release_id", "discogs_release_id",
         "album_artist", "album_title", "year", "original_year",
         "genres", "is_compilation", "total_discs", "total_tracks",
-        "album_sort", "album_artist_sort", "cover_art", "previous_artwork", "tracks",
+        "album_sort", "album_artist_sort", "cover_art", "previous_artwork",
+        // The desktop's mark. Known here and never written by [albumDocument],
+        // which is how it goes away: once the phone has rewritten the index,
+        // the phone's values are the latest word again.
+        "edited_at", "tracks",
     )
 
     /** Key order for `artist.json`. Roam does not build these yet; it patches them. */
@@ -47,7 +51,7 @@ object DocBuilder {
 
     private val ENTRY_KEYS = listOf(
         "disc", "track", "title", "artist", "duration_ms", "start_at", "end_at",
-        "file", "track_meta", "lyrics", "external",
+        "file", "track_meta", "lyrics", "external", "edited_at",
     )
 
     private val TRACK_KEYS = listOf(
@@ -389,6 +393,49 @@ object DocBuilder {
             existing?.let { addAll(it.preserving(order.toSet())) }
         }
     )
+
+    /**
+     * Several copies of one album's index, as the one they should have been.
+     *
+     * For the folders Roam itself filled with copies while [SourceProvider]'s
+     * lookup could not see a json file. Each download of an album left an index
+     * holding only its own track, so no single copy is the whole story.
+     *
+     * The newest speaks for the album. A track is taken from the newest copy
+     * that lists it, and what only an older one has -- a catalogue id, a field
+     * Roam does not know -- is kept. A year, a genre or a sort name missing from
+     * the newest was cleared there, so an older copy's is not brought back.
+     */
+    fun merged(newestFirst: List<JSONObject>): String {
+        val newest = newestFirst.first()
+        val cleared = setOf("year", "original_year", "genres", "genre", "album_sort", "album_artist_sort", "edited_at")
+        val entries = LinkedHashMap<String, JSONObject>()
+        val retired = LinkedHashMap<String, String>()
+        val set = mutableMapOf<String, Json>()
+        for (doc in newestFirst) {
+            doc.optJSONArray("tracks")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val entry = arr.optJSONObject(i) ?: continue
+                    val at = entry.optJSONObject("external")?.optString("path") ?: entry.optString("file")
+                    if (at.isNotBlank()) entries.putIfAbsent(LibraryDocs.normalisePath(at), entry)
+                }
+            }
+            doc.optJSONArray(PREVIOUS_ARTWORK)?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i).let { retired.putIfAbsent(it.lowercase(), it) }
+            }
+            for (key in doc.keys()) {
+                if (!newest.has(key) && key !in cleared && key !in set) set[key] = fromJson(doc.opt(key))
+            }
+        }
+        val order = compareBy<JSONObject>({ it.optInt("disc", 1) }, { it.optInt("track", 0) })
+        set["tracks"] = Json.Arr(entries.values.sortedWith(order).map { patched(it, ENTRY_KEYS, emptyMap()) })
+        if (retired.isNotEmpty()) set[PREVIOUS_ARTWORK] = retired.values.toList().jsonArray()
+
+        val document = patched(newest, ALBUM_KEYS, set)
+        // patched only lays down keys it has an order for.
+        val extra = set.filterKeys { it !in ALBUM_KEYS }.toSortedMap().map { it.key to it.value }
+        return Json.Obj(document.entries + extra).render()
+    }
 
     /**
      * The same document with one more retired image named in it.

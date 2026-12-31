@@ -17,8 +17,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, Notify};
 
-// Reading only, until the listening state and the editor need to write.
-const SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
+// All of Drive, and not the narrower `drive.file`: that one is only for files
+// this app made, and the music and its album.json files are the phone's.
+const SCOPE: &str = "https://www.googleapis.com/auth/drive";
 const SERVICE: &str = "Roam desktop";
 const WAIT: Duration = Duration::from_secs(300);
 
@@ -45,6 +46,16 @@ struct Kept {
     client_id: String,
     client_secret: String,
     refresh: Option<String>,
+    /// What Google was asked for. A sign-in from before Roam could edit is for
+    /// less, and cannot be widened without asking again.
+    #[serde(default)]
+    scope: String,
+}
+
+impl Kept {
+    fn refresh(&self) -> Option<&String> {
+        self.refresh.as_ref().filter(|_| self.scope == SCOPE)
+    }
 }
 
 pub struct Auth {
@@ -93,7 +104,7 @@ impl Auth {
             }
         }
         let kept = self.kept.lock().await.clone().unwrap_or_default();
-        let Some(refresh) = kept.refresh.clone() else { return Err(Refused::SignedOut) };
+        let Some(refresh) = kept.refresh().cloned() else { return Err(Refused::SignedOut) };
         let answer = self
             .trade(&[
                 ("grant_type", "refresh_token"),
@@ -185,7 +196,8 @@ fn entry() -> Option<keyring::Entry> {
 #[derive(Serialize)]
 pub struct AuthState {
     has_client: bool,
-    signed_in: bool,
+    /// Signed in, but by a Roam that asked for less.
+    asks_more: bool,
 }
 
 #[tauri::command]
@@ -193,7 +205,7 @@ pub async fn auth_state(auth: State<'_, Auth>) -> Result<AuthState, String> {
     let kept = auth.kept.lock().await;
     Ok(AuthState {
         has_client: kept.is_some(),
-        signed_in: kept.as_ref().is_some_and(|k| k.refresh.is_some()),
+        asks_more: kept.as_ref().is_some_and(|k| k.refresh.is_some() && k.refresh().is_none()),
     })
 }
 
@@ -218,6 +230,7 @@ pub async fn sign_in(
             client_id: id.trim().into(),
             client_secret: secret.trim().into(),
             refresh: None,
+            scope: String::new(),
         },
         _ => auth.kept.lock().await.clone().ok_or("The client ID and secret are needed first.")?,
     };
@@ -264,11 +277,11 @@ pub async fn sign_in(
             Trade::Unreachable => "Google is not answering. Is this computer online?".into(),
         })?;
     if !tokens.scope.split(' ').any(|s| s == SCOPE) {
-        return Err("Roam was not allowed to see your Drive files. Try again, and tick that box.".into());
+        return Err("Roam was not allowed to use your Drive files. Try again, and tick that box.".into());
     }
     let refresh = tokens.refresh_token.clone().ok_or("Google did not give a lasting sign-in. Try again.")?;
     *auth.access.lock().await = Some((tokens.access_token.clone(), tokens.until()));
-    auth.keep(Some(Kept { refresh: Some(refresh), ..kept })).await
+    auth.keep(Some(Kept { refresh: Some(refresh), scope: SCOPE.into(), ..kept })).await
 }
 
 /// The browser asks for a favicon too, and anything on this computer can knock:

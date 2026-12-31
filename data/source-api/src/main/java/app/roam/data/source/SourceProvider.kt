@@ -167,7 +167,10 @@ interface SourceProvider {
      */
     suspend fun listFolders(parentId: String): List<String>
 
-    /** First non-folder child of [folderId] matching any of [names]. */
+    /**
+     * The file in [folderId] called any of [names], whatever kind it is.
+     * Earlier names win, and of several with one name, the newest.
+     */
     suspend fun findInFolder(folderId: String, names: List<String>): RemoteFile?
 
     /**

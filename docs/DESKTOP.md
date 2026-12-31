@@ -67,6 +67,26 @@ secret is in it. Those and the refresh token are in Windows' credential store.
 The page never sees a token. While the Google project is marked Testing, Google
 ends a sign-in after seven days whatever Roam does.
 
+**The sections go down the side** (`frame.js`), and shrink to icons in a narrow
+window. The page the phone serves keeps its tabs along the top.
+
+**Editing** (`edit.js`) is one album at a time, because that is what an
+album.json holds: its details, its cover and every song on it. `album-doc.js` is
+DocBuilder's half in JavaScript, and `edits.js` is `Ids` -- a change to either
+on the phone is a change here.
+
+- The album's folder is found from where its songs' files ARE, never by name.
+- A new cover is a new `cover.jpg`, and the old one is renamed `cover1.jpg`
+  first (invariant 6d). Rust has no command that replaces a picture or deletes
+  anything. A cover alone does not create an album.json.
+- Each song's own `.json` is written too. One that fails is reported, and does
+  not undo the album.
+- The index is the phone's and is not touched, so an edit is also remembered
+  here and laid over it until the phone has shared a newer one.
+
+It needs Drive's full scope, because the narrower ones only reach files the app
+itself made.
+
 **Drive** (`drive.rs`) is `roamdrive://` to the page. An answer there is whole
 before the page sees any of it, so a song's first piece is small and the rest
 are bigger. A 401 renews and tries once more; `invalid_grant` is the only thing
@@ -99,7 +119,7 @@ build at a pretend Google.
 4. **Listening state.** Hearts, plays, skips and removed tracks, both ways, in
    a file per device under `.roam/` so that two devices never write the same
    one. Merged per field by time, and play counts summed per device.
-5. **Editing and USB.** Edits write album.json, by the phone's rules. A stick
-   is a folder to Rust; the manifest on it is the one the phone will use too.
+5. **Editing: built**, below. **USB**, still to do: a stick is a folder to Rust,
+   and the manifest on it is the one the phone will use too.
 6. **Search and adding.** yt-dlp and FFmpeg shipped with the app, so a track
    is added with the phone off. The phone finds it on its next sync.

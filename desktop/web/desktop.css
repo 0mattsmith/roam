@@ -8,22 +8,42 @@
 .desktop,.desktop body{height:100%;overflow:hidden}
 .desktop body{-webkit-user-select:none;user-select:none;cursor:default}
 .desktop input{user-select:text}
-.desktop #app{display:flex;flex-direction:column;height:100vh}
+.desktop #app{
+  display:grid;height:100vh;
+  grid-template:var(--bar) minmax(0,1fr) auto / var(--side) minmax(0,1fr);
+}
+.desktop #app[hidden]{display:none}
+
+/* ---- the side ---- */
+.desktop{--side:212px}
+.side{grid-area:1/1/3/2;background:var(--surface);padding:0 12px;overflow:hidden auto}
+.side .mark{height:var(--bar);padding-left:8px;width:max-content}
+.side nav{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.side nav a{display:flex;align-items:center;gap:13px;height:40px;padding:0 11px;font-size:14.5px;white-space:nowrap}
+.side nav svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.side .words{flex:1;display:flex;justify-content:space-between;align-items:center}
+/* Work to do, not somewhere to browse. */
+.side nav a[href="#needs-a-look"]{margin-top:22px}
+@media (max-width:1000px){
+  .desktop{--side:64px}
+  .side .words,.side .mark{font-size:0;gap:0}
+  .side nav a{padding:0 10px;position:relative}
+  .side .mark{padding-left:7px}
+  .side #needs-count:not(:empty){position:absolute;right:3px;top:2px;font-size:10px;margin:0}
+}
 
 .desktop .topbar{
-  position:relative;flex:none;height:var(--bar);flex-wrap:nowrap;gap:14px;
+  grid-area:1/2;position:relative;height:var(--bar);flex-wrap:nowrap;gap:14px;
   /* The window's buttons are over the end of it. */
-  padding:0 calc(3*46px + 14px) 0 18px;
+  padding:0 calc(3*46px + 14px) 0 22px;
   background:var(--ink);border-bottom:0;
 }
 .desktop .mark small{display:none}
-.desktop nav{flex-wrap:nowrap}
-.desktop nav a{padding:7px 11px}
 .desktop #search{height:36px;font-size:14px}
-.desktop .search{flex:0 1 380px;margin-left:auto;margin-right:auto}
+.desktop .search{flex:0 1 460px;margin-right:auto}
 .desktop .pill{margin-left:0}
 .desktop #update{height:32px;padding:0 14px;font-size:13px;white-space:nowrap}
-@media (max-width:1060px){.desktop .pill{display:none}}
+@media (max-width:900px){.desktop .pill{display:none}}
 
 #steps{display:flex;gap:2px}
 #window-buttons{position:fixed;top:0;right:0;z-index:20;display:flex;height:var(--bar)}
@@ -42,11 +62,11 @@
 .unfocused #window-buttons,.unfocused .mark,.unfocused #steps{opacity:.5}
 
 .desktop main{
-  flex:1;min-height:0;width:100%;max-width:none;margin:0;overflow-y:auto;
+  grid-area:2/2;min-height:0;width:100%;max-width:none;margin:0;overflow-y:auto;
   padding:12px max(28px,calc((100% - 1296px)/2)) 40px;
 }
 .desktop .has-player main{padding-bottom:40px}
-.desktop .player{position:static;flex:none}
+.desktop .player{position:static;grid-area:3/1/4/3}
 .desktop main::-webkit-scrollbar{width:12px}
 .desktop main::-webkit-scrollbar-thumb{background:var(--outline);border-radius:6px;border:3px solid var(--ink)}
 .desktop main::-webkit-scrollbar-thumb:hover{background:var(--low)}
@@ -55,3 +75,47 @@
 .gate .drag{position:fixed;top:0;left:0;right:0;height:var(--bar)}
 .gate .plain{border:0;background:none;color:var(--mid);font-size:12.5px;text-decoration:underline;margin-top:14px;cursor:pointer}
 .gate .plain:hover{color:var(--hi)}
+
+/* ---- the editor ---- */
+.editor .top{display:flex;gap:28px;align-items:flex-start;margin-bottom:26px}
+.art{width:210px;flex:none;border:0;background:none;padding:0;cursor:pointer;position:relative;border-radius:10px}
+.art>span{
+  position:absolute;inset:auto 0 0;padding:26px 0 11px;text-align:center;font-size:13px;font-weight:600;border-radius:0 0 10px 10px;
+  background:linear-gradient(transparent,rgba(7,11,13,.88));
+}
+.art:hover,.art.over{outline:2px solid var(--teal);outline-offset:3px}
+.fields{flex:1;display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px 16px;min-width:0}
+.field{display:grid;gap:5px;font-size:12.5px;color:var(--mid);min-width:0}
+.field.title,.field.genre{grid-column:1/-1}
+.editor input[type=text]{
+  width:100%;height:40px;padding:0 12px;border-radius:9px;background:var(--raise);border:1px solid var(--outline);
+  color:var(--hi);font-size:14.5px;
+}
+.editor input[type=text]:focus{outline:none;border-color:var(--teal)}
+.editor input:disabled{opacity:.6}
+.check{grid-column:1/-1;display:flex;align-items:center;gap:9px;font-size:14px;width:max-content}
+.check input{accent-color:var(--teal);width:17px;height:17px}
+.editing{width:100%;border-collapse:collapse;table-layout:fixed}
+.editing th{text-align:left;font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mid);padding:0 12px 6px}
+.editing th:nth-child(-n+2){width:66px}
+.editing th:nth-child(4){width:32%}
+.editing th:last-child{width:142px}
+.editing td{padding:2px}
+.editing input[type=text]{height:36px;background:transparent;border-color:transparent;border-radius:7px}
+.editing tr:hover input[type=text]{background:var(--surface);border-color:var(--outline)}
+.editing input[type=text]:focus{background:var(--raise);border-color:var(--teal)}
+.editing .changed .title input{color:var(--teal-b)}
+.editing .note{text-align:right;padding-right:8px}
+/* Always in reach: a long album should not have to be scrolled to be saved. */
+.editor .bar{
+  position:sticky;bottom:-40px;margin:22px 0 -40px;padding:14px 0 16px;display:flex;align-items:center;gap:10px;
+  background:var(--ink);border-top:1px solid var(--outline);
+}
+.editor .status{flex:1;font-size:13.5px;color:var(--mid)}
+.editor .status.error{color:var(--red);margin:0}
+.btn:disabled{opacity:.45;cursor:default}
+#toast{
+  position:fixed;left:50%;bottom:112px;transform:translateX(-50%);z-index:9;max-width:min(560px,80vw);
+  background:var(--high);border:1px solid var(--outline);border-radius:12px;padding:12px 18px;font-size:14px;
+  box-shadow:0 10px 34px rgba(0,0,0,.5);
+}

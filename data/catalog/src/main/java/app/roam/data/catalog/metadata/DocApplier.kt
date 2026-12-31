@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONObject
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -84,6 +86,8 @@ class DocApplier @Inject constructor(
         force: Boolean = false,
     ): DocReport {
         val sourceId = provider.sourceId
+        @Suppress("NAME_SHADOWING")
+        val found = onePerFolder(provider, found)
         val cached = docs.all(sourceId).associateBy { it.remoteId }
 
         // A document that is no longer on the source has nothing left to cache.
@@ -165,6 +169,57 @@ class DocApplier @Inject constructor(
         return report
     }
 
+    /**
+     * One index per folder, merging the copies where Roam left several.
+     *
+     * Every copy applied in turn, each handed back the tracks the others
+     * described, so an album's titles depended on which was read last. The
+     * merged index replaces the newest copy and the rest are renamed aside --
+     * `album.json.old`, which nothing reads -- because nothing on the source is
+     * ever deleted (invariant 6d).
+     *
+     * Anything that goes wrong leaves the folder as it was and uses the newest
+     * copy, and the next sync tries again.
+     */
+    private suspend fun onePerFolder(provider: SourceProvider, found: List<RemoteFile>): List<RemoteFile> =
+        found.groupBy { it.folderPath }.values.map folder@{ copies ->
+            if (copies.size == 1) return@folder copies.single()
+            val newest = copies.maxByOrNull { it.modifiedAt } ?: copies.first()
+            try {
+                val read = copies.map { it to (readOrNull(provider, it.remoteId) ?: return@folder newest) }
+                // One that does not parse has nothing to give, and is still
+                // kept under its new name.
+                val parsed = read
+                    .mapNotNull { (file, raw) ->
+                        runCatching { JSONObject(decode(raw)) }.getOrNull()
+                            ?.takeIf { it.optString("album_title").isNotBlank() }
+                            ?.let { file to it }
+                    }
+                    .sortedWith(
+                        compareByDescending<Pair<RemoteFile, JSONObject>> { it.second.optString("modified") }
+                            .thenByDescending { it.first.modifiedAt }
+                    )
+                val keep = parsed.firstOrNull()?.first ?: return@folder newest
+                val temp = File.createTempFile("album", ".json")
+                try {
+                    temp.writeText(DocBuilder.merged(parsed.map { it.second }))
+                    provider.overwrite(keep.remoteId, temp)
+                } finally {
+                    temp.delete()
+                }
+                copies.filter { it.remoteId != keep.remoteId }.forEachIndexed { i, copy ->
+                    provider.rename(copy.remoteId, "${copy.name}.old" + if (i == 0) "" else "${i + 1}")
+                }
+                // Its bytes have changed, so the revision the crawl saw is not
+                // theirs. Null reads it now, and once more next time.
+                keep.copy(revision = null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                newest
+            }
+        }
+
     private suspend fun applyOne(
         sourceId: String,
         file: RemoteFile,
@@ -243,6 +298,11 @@ class DocApplier @Inject constructor(
                 )
             )
 
+            // Corrected on the desktop after it was corrected here, so the
+            // phone's hold on it is let go and the document applies.
+            val superseded = matched.filter { it.entry.editedAt != null }.map { it.trackId }
+            if (superseded.isNotEmpty()) tracks.releaseUserEdit(superseded)
+
             for (match in matched) {
                 val entry = match.entry
                 val artistName = entry.artist?.trim()?.ifBlank { null } ?: albumArtist
@@ -280,6 +340,13 @@ class DocApplier @Inject constructor(
             // toggle is not in the document -- so taking the document's word
             // would undo it on a schedule nobody asked for. On a new row there
             // is no prior claim, which is why the insert above carries it.
+            //
+            // Except from the desktop's editor, where the toggle IS the
+            // document, and a year left out was emptied by hand.
+            if (doc.editedAt != null) {
+                albums.setCompilation(albumId, doc.isCompilation)
+                albums.setYear(albumId, doc.year)
+            }
         }
 
         return report.copy(

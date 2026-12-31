@@ -73,6 +73,12 @@ data class AlbumTrackEntry(
      * an index written before trims lived here must not clear one.
      */
     val trim: Trim? = null,
+    /**
+     * When the desktop changed this entry, `edited_at`. The one thing that
+     * outranks a correction typed on the phone: it was made later, by the same
+     * person, looking at the phone's own values.
+     */
+    val editedAt: String? = null,
 ) {
     /**
      * What identifies this entry, whichever form it took.
@@ -118,6 +124,8 @@ data class AlbumDoc(
      */
     val previousArtwork: List<String>,
     val tracks: List<AlbumTrackEntry>,
+    /** Set while the last writer was the desktop's editor. See [AlbumTrackEntry.editedAt]. */
+    val editedAt: String? = null,
 ) {
     /** Entries by locator, lower-cased, for matching against what the crawl found. */
     fun byLocator(): Map<String, AlbumTrackEntry> =
@@ -226,6 +234,7 @@ object LibraryDocs {
             coverArt = o.stringOrNull("cover_art") ?: "cover.jpg",
             previousArtwork = o.strings("previous_artwork"),
             tracks = o.optJSONArray("tracks").objects().mapNotNull { entry(it) },
+            editedAt = o.stringOrNull("edited_at"),
         )
     }
 
@@ -295,6 +304,7 @@ object LibraryDocs {
             } else {
                 null
             },
+            editedAt = o.stringOrNull("edited_at"),
         )
     }
 

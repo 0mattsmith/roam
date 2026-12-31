@@ -54,7 +54,11 @@ function draw(name, arg, into) {
     case 'album': return library.album(arg, into);
     case 'search': return arg ? library.search(arg, into) : library.tab('artists', into);
     case 'needs-a-look': return needs.draw(arg, into);
-    default: return library.tab('artists', into);
+    default: {
+      // A screen only one of the two has, such as the desktop's editor.
+      const own = backend.screens?.[name];
+      return own ? own(arg, into) : library.tab('artists', into);
+    }
   }
 }
 
@@ -109,13 +113,16 @@ async function start() {
   try {
     await backend.ready();
     show();
-    const { counts, library: size } = await api('/api/counts');
-    $('library').textContent = size.tracks.toLocaleString() + ' songs';
-    // The desktop has no such tab: backend.js takes it out of the nav.
-    const badge = $('needs-count');
-    if (badge) badge.textContent = counts['needs-look'] ? counts['needs-look'].toLocaleString() : '';
+    await count();
   } catch (e) { failed(e); }
 }
+
+async function count() {
+  const { counts, library: size } = await api('/api/counts');
+  $('library').textContent = size.tracks.toLocaleString() + ' songs';
+  $('needs-count').textContent = counts['needs-look'] ? counts['needs-look'].toLocaleString() : '';
+}
+document.addEventListener('roam-changed', () => count().catch(failed));
 
 player.wire();
 start();
