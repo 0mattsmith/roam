@@ -269,3 +269,94 @@ jobs:
       - name: Clean up signing material
         if: always()
         run: rm -f roam-release.jks keystore.properties
+
+  # --------------------------------------------------------------------------
+  # The desktop app, for Windows (docs/DESKTOP.md). Beside the phone's build
+  # rather than after it, so neither waits for the other or can stop it.
+  # --------------------------------------------------------------------------
+  desktop:
+    name: Desktop app
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the version is the commit count, as the phone's is
+
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable
+
+      - uses: Swatinel/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Test
+        run: |
+          node test/library-index.test.js
+          node build.mjs
+          cd src-tauri && cargo test --locked
+
+      - name: Build the installer
+        run: |
+          set -euo pipefail
+          BASE=$(grep -oP 'versionName\s*=\s*"\K[0-9]+\.[0-9]+' ../app/build.gradle.kts | head -1)
+          V="${BASE:-0.1}.$(git rev-list --count HEAD)"
+          npx --yes @tauri-apps/cli@2 build --config "{\"version\":\"$V\"}"
+          mkdir -p out
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/roam-desktop-$V-setup.exe"
+          # The app checks this before it runs an update.
+          ( cd out && sha256sum "roam-desktop-$V-setup.exe" > "roam-desktop-$V-setup.exe.sha256" )
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roam-desktop
+          path: desktop/out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Onto the release the phone's build made. An app that looks in the minutes
+  # between the two finds no installer and says nothing.
+  desktop-publish:
+    name: Publish desktop app
+    needs: [release, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: roam-desktop
+          path: out
+
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BASE=$(grep -oP 'versionName\s*=\s*"\K[0-9]+\.[0-9]+' app/build.gradle.kts | head -1)
+          TAG="v${BASE:-0.1}.$(git rev-list --count HEAD)"
+          # push.ps1's own tag, where release.yml is the one publishing. It may
+          # still be building.
+          MILESTONE=$(git tag --points-at HEAD --list 'v*' | grep -vx "$TAG" | head -1 || true)
+          if [ -n "$MILESTONE" ]; then
+            TAG="$MILESTONE"
+            for _ in $(seq 40); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 30; done
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice title=Desktop app not published::There is no $TAG release to add it to. It is among this run's artifacts."
+            exit 0
+          fi
+          gh release upload "$TAG" out/* --clobber

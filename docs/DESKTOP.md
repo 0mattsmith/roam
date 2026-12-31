@@ -19,6 +19,9 @@ name an address of the phone's or of Drive's.
 in memory. Its orders and rules are `LibraryQueries.kt`'s: change one, change
 the other.
 
+`desktop/web/backend.js` reaches Drive through one of two files: `native.js` in
+the app, which asks Rust, or `browser.js` when there is no app around it.
+
     python desktop/serve.py                   the desktop, in a browser
     node desktop/test/library-index.test.js   its rules
 
@@ -44,6 +47,38 @@ and nothing may be read back out of the index into the phone.
 The crawl skips `.roam`, and `listFolders` leaves it out: there is a band
 called Roam.
 
+## The app
+
+`desktop/src-tauri` is the Rust side. CI builds the installer on Windows and
+adds it to the same release as the APKs, with the same version.
+
+**The window has no Windows frame.** `frame.js` and `desktop.css` make Roam's
+top bar the title bar: it drags, a double click fills the screen, and the three
+buttons are the page's. The page scrolls between that bar and the player, not
+under them, because a scrollbar beside the close button gives a web page away.
+The buttons sit above everything, the sign-in included. Every bare part of the
+bar carries `data-tauri-drag-region`; Tauri goes by the element under the
+pointer, so a new wrapper in the bar needs it too.
+
+**Signing in** (`auth.rs`) goes through the person's own browser and comes back
+to a socket on this computer, with PKCE. It wants a "Desktop app" client from
+Google Cloud, typed in once: the repo is public, so neither the ID nor the
+secret is in it. Those and the refresh token are in Windows' credential store.
+The page never sees a token. While the Google project is marked Testing, Google
+ends a sign-in after seven days whatever Roam does.
+
+**Drive** (`drive.rs`) is `roamdrive://` to the page. An answer there is whole
+before the page sees any of it, so a song's first piece is small and the rest
+are bigger. A 401 renews and tries once more; `invalid_grant` is the only thing
+that signs somebody out, because being offline says nothing about a sign-in.
+
+**Updates** (`update.rs`) work as the phone's do: the newest release, compared
+by number, refused unless its sha256 matches.
+
+It also runs on Linux, where the keyring forgets and audio does not play. That
+is enough to work on the window: `ROAM_FAKE_GOOGLE=http://...` points a debug
+build at a pretend Google.
+
 ## The stages
 
 1. **Built.** The phone writes the index and the covers.
@@ -51,10 +86,7 @@ called Roam.
    Reading only. Google's sign-in lasts an hour there and cannot be renewed
    without a click: its renewal is a pop-up, and Chrome blocks one nobody
    clicked for (tried 31 December 2026).
-3. **The Tauri app.** The same front end in a window, installed and updated
-   from GitHub Releases, built by CI. Signs in once: a desktop OAuth client,
-   the system browser, and the refresh token in Windows' own credential store.
-   Rust holds the token and fetches from Drive, which retires `sw.js`.
+3. **Built.** The Tauri app, below.
 4. **Listening state.** Hearts, plays, skips and removed tracks, both ways, in
    a file per device under `.roam/` so that two devices never write the same
    one. Merged per field by time, and play counts summed per device.

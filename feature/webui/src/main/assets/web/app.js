@@ -3,7 +3,7 @@
  * Each screen is a module of its own; the address after the # says which.
  */
 import * as backend from './backend.js';
-import { api, el, Locked } from './ui.js';
+import { api, el, Locked, scroller } from './ui.js';
 import * as library from './library.js';
 import * as needs from './needs-a-look.js';
 import * as player from './player.js';
@@ -39,7 +39,7 @@ async function show() {
     if (leave) leave();
     leave = done || null;
     view.replaceChildren(next);
-    scrollTo(0, 0);
+    (scroller() || window).scrollTo(0, 0);
   } catch (e) {
     if (mine === turn) failed(e);
   } finally {
@@ -60,6 +60,9 @@ function draw(name, arg, into) {
 
 function failed(e) {
   if (e instanceof Locked) return;
+  // Signed in and then something else went wrong: said behind the gate, nobody
+  // would see it.
+  if (e) gate(false);
   $('failed').hidden = !e;
   $('failed').textContent = e ? e.message : '';
 }

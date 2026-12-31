@@ -21,6 +21,9 @@ let warmed = false;
 
 export const current = () => queue.list[index] || null;
 
+/* A song that failed is not paused, by the element's account, but it is not
+   playing either. */
+const going = () => !audio.paused && !audio.error;
 const starts = () => (current()?.startMs || 0) / 1000;
 const position = () => Math.max(0, audio.currentTime - starts());
 const length = () => {
@@ -114,11 +117,11 @@ function draw() {
   $('p-title').textContent = song.title;
   $('p-title').href = '#album/' + song.albumId;
   $('p-artist').textContent = song.artist + ' · ' + song.album;
-  $('p-play').replaceChildren(icon(audio.paused ? 'play' : 'pause'));
-  $('p-play').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
+  $('p-play').replaceChildren(icon(going() ? 'pause' : 'play'));
+  $('p-play').setAttribute('aria-label', going() ? 'Pause' : 'Play');
   $('p-love').classList.toggle('on', !!song.loved);
   $('p-love').setAttribute('aria-pressed', String(!!song.loved));
-  document.title = audio.paused ? 'Roam' : song.title + ' · ' + song.artist;
+  document.title = going() ? song.title + ' · ' + song.artist : 'Roam';
   tick();
   media(song);
 }
@@ -140,7 +143,7 @@ function media(song) {
     title: song.title, artist: song.artist, album: song.album,
     artwork: art ? [{ src: art }] : [],
   });
-  navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
+  navigator.mediaSession.playbackState = going() ? 'playing' : 'paused';
 }
 
 audio.onplay = audio.onpause = () => { draw(); document.dispatchEvent(new Event('roam-track')); };
@@ -160,6 +163,7 @@ audio.onerror = async () => {
   if (!song || !audio.error) return;
   reported = true; // Nothing was heard, so there is nothing to count.
   draw();
+  document.dispatchEvent(new Event('roam-track'));
   const why = await backend.whyNot(song) || 'This browser cannot play that kind of file.';
   if (current() === song) say('Could not play “' + song.title + '”. ' + why);
 };
@@ -202,5 +206,5 @@ export async function playFrom(path) {
   play(body.rows, 0);
 }
 
-export const isPlaying = (song) => current()?.id === song.id && !audio.paused;
+export const isPlaying = (song) => current()?.id === song.id && going();
 export const isCurrent = (song) => current()?.id === song.id;

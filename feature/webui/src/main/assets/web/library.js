@@ -1,5 +1,5 @@
 /* The library's screens: the four tabs, an artist, an album, and search. */
-import { api, clock, count, cover, el, icon, iconButton, span } from './ui.js';
+import { api, clock, count, cover, el, icon, iconButton, scroller, span } from './ui.js';
 import { isCurrent, isPlaying, love, play, playFrom, toggle } from './player.js';
 
 const PAGE = 100;
@@ -164,7 +164,7 @@ export async function tab(name, view) {
     if (!more) watch.disconnect();
     // Still on screen after a page that did not fill it: look again.
     else { watch.unobserve(end); watch.observe(end); }
-  }, { rootMargin: '800px' });
+  }, { root: scroller(), rootMargin: '800px' });
   if (more) watch.observe(end);
   return () => watch.disconnect();
 }

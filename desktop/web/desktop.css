@@ -1,0 +1,57 @@
+/*
+ * The app's window (frame.js puts this on). The top bar is the title bar, so it
+ * is the window's own colour with no line under it, and the page scrolls
+ * BETWEEN it and the player: a scrollbar running up beside the close button is
+ * what gives a web page away.
+ */
+.desktop{--bar:56px}
+.desktop,.desktop body{height:100%;overflow:hidden}
+.desktop body{-webkit-user-select:none;user-select:none;cursor:default}
+.desktop input{user-select:text}
+.desktop #app{display:flex;flex-direction:column;height:100vh}
+
+.desktop .topbar{
+  position:relative;flex:none;height:var(--bar);flex-wrap:nowrap;gap:14px;
+  /* The window's buttons are over the end of it. */
+  padding:0 calc(3*46px + 14px) 0 18px;
+  background:var(--ink);border-bottom:0;
+}
+.desktop .mark small{display:none}
+.desktop nav{flex-wrap:nowrap}
+.desktop nav a{padding:7px 11px}
+.desktop #search{height:36px;font-size:14px}
+.desktop .search{flex:0 1 380px;margin-left:auto;margin-right:auto}
+.desktop .pill{margin-left:0}
+.desktop #update{height:32px;padding:0 14px;font-size:13px;white-space:nowrap}
+@media (max-width:1060px){.desktop .pill{display:none}}
+
+#steps{display:flex;gap:2px}
+#window-buttons{position:fixed;top:0;right:0;z-index:20;display:flex;height:var(--bar)}
+#window-buttons button,#steps button{
+  border:0;background:none;color:var(--mid);display:flex;align-items:center;justify-content:center;cursor:default;
+}
+#window-buttons button{width:46px;height:100%}
+#steps button{width:30px;height:30px;border-radius:15px}
+#window-buttons svg,#steps svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
+#steps svg{stroke-width:1.8}
+#window-buttons button:hover,#steps button:hover:not(:disabled){background:var(--high);color:var(--hi)}
+#window-buttons .w-close:hover{background:#C42B1C;color:#fff}
+#window-buttons button:focus-visible{outline-offset:-3px}
+#steps button:disabled{opacity:.35}
+/* As Windows does: a window that is not the one in use says so. */
+.unfocused #window-buttons,.unfocused .mark,.unfocused #steps{opacity:.5}
+
+.desktop main{
+  flex:1;min-height:0;width:100%;max-width:none;margin:0;overflow-y:auto;
+  padding:12px max(28px,calc((100% - 1296px)/2)) 40px;
+}
+.desktop .has-player main{padding-bottom:40px}
+.desktop .player{position:static;flex:none}
+.desktop main::-webkit-scrollbar{width:12px}
+.desktop main::-webkit-scrollbar-thumb{background:var(--outline);border-radius:6px;border:3px solid var(--ink)}
+.desktop main::-webkit-scrollbar-thumb:hover{background:var(--low)}
+
+.desktop .gate{height:100vh}
+.gate .drag{position:fixed;top:0;left:0;right:0;height:var(--bar)}
+.gate .plain{border:0;background:none;color:var(--mid);font-size:12.5px;text-decoration:underline;margin-top:14px;cursor:pointer}
+.gate .plain:hover{color:var(--hi)}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Roam",
+  "version": "0.0.0",
+  "identifier": "app.roam.desktop",
+  "build": {
+    "beforeDevCommand": "node build.mjs",
+    "beforeBuildCommand": "node build.mjs",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Roam",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 820,
+        "minHeight": 520,
+        "center": true,
+        "decorations": false,
+        "shadow": true,
+        "backgroundColor": "#070B0D",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: roamdrive: http://roamdrive.localhost; media-src roamdrive: http://roamdrive.localhost; connect-src 'self' ipc: http://ipc.localhost roamdrive: http://roamdrive.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "shortDescription": "Your music, from your own Drive",
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

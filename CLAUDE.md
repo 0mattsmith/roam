@@ -18,6 +18,7 @@ Store. Full design: `docs/SPEC.md`. Visual reference: `docs/mockups.html`.
 ./setup-secrets.ps1              # one-time: signing key into Actions secrets
 python tools/webui-preview.py    # a pretend phone: the web front end at localhost:8090
 python desktop/serve.py          # the desktop version: the same screens, straight from Drive
+cd desktop && npx @tauri-apps/cli@2 dev   # the desktop app itself; needs Rust
 node desktop/test/library-index.test.js   # its copy of the library's rules
 python tools/webui-icons.py      # regenerate the web icons from the launcher mark
 ```
@@ -616,6 +617,8 @@ argued about mid-flight:
 | `Unresolved reference: lifecycleScope` | `lifecycle-service` does not carry it; `lifecycle-runtime-ktx` does. `:feature:player` takes the service without the ktx artifact because it never asks for the scope |
 | The desktop says the library is not on Drive, after a sync | `ShareLibraryWorker` failed or has not run. It is enqueued at the end of a CLEAN crawl only, so a sync that stopped early shares nothing |
 | The desktop shows initials where the phone has covers | `ShareCoversWorker` waits for wifi, and the first run has every picture to send. The next sync carries on where it stopped |
+| The desktop asks for a sign-in every week | The Google project is still marked Testing, and Google ends every refresh token after seven days. Google Cloud -> Audience -> Publish app |
+| Part of the desktop's top bar will not drag the window | It is a new element without `data-tauri-drag-region`. Tauri looks at what is under the pointer, not at its parents |
 | Two `.roam` folders on Drive | Two things made it at once; Drive allows it. The covers worker is started BY the library worker, after it, for that reason |
 | The phone's web page and the desktop's behave differently | Only `backend.js` may differ. Anything else naming `/api/` or Drive has leaked out of it |
 | Settings says tracks have lost their artist or album row | Parents were inserted and pruned before the track pointed at them: an edit outside a transaction, with a sync finishing in the gap. Insert, repoint and prune belong in ONE `withTransaction`. `CatalogWriter.refileOrphans` mends what is already broken at the end of each clean sync |

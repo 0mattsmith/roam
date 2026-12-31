@@ -34,6 +34,13 @@ export function post(path, fields) {
   return api(path, { method: 'POST', body: new URLSearchParams(fields) });
 }
 
+/* What scrolls: the page in a browser, and only its middle in the desktop's
+   window. Null means the page. */
+export function scroller() {
+  const main = document.querySelector('main');
+  return getComputedStyle(main).overflowY === 'auto' ? main : null;
+}
+
 /* el('button', { class: 'btn', onclick: f }, 'Text', child) */
 export function el(tag, props, ...children) {
   const node = document.createElement(tag);
