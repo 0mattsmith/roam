@@ -75,6 +75,15 @@ that signs somebody out, because being offline says nothing about a sign-in.
 **Updates** (`update.rs`) work as the phone's do: the newest release, compared
 by number, refused unless its sha256 matches.
 
+**The icon and the installer.** `python desktop/art.py` draws both from the
+launcher mark: larger on its tile than the phone's, and with one arc instead of
+two at the smallest sizes. `installer/roam.nsh` puts Tauri's installer in
+Roam's colours, drops the page asking where to install, and goes from the last
+file to the last page by itself. It works by redefining parts of Tauri's own
+script, so CI names an exact version of the Tauri CLI. After raising it, run the
+new installer and look at every page, "already installed" and the uninstaller
+included.
+
 It also runs on Linux, where the keyring forgets and audio does not play. That
 is enough to work on the window: `ROAM_FAKE_GOOGLE=http://...` points a debug
 build at a pretend Google.

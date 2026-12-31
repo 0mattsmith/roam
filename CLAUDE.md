@@ -19,6 +19,7 @@ Store. Full design: `docs/SPEC.md`. Visual reference: `docs/mockups.html`.
 python tools/webui-preview.py    # a pretend phone: the web front end at localhost:8090
 python desktop/serve.py          # the desktop version: the same screens, straight from Drive
 cd desktop && npx @tauri-apps/cli@2 dev   # the desktop app itself; needs Rust
+python desktop/art.py            # redraw the desktop icon and the installer's pictures
 node desktop/test/library-index.test.js   # its copy of the library's rules
 python tools/webui-icons.py      # regenerate the web icons from the launcher mark
 ```

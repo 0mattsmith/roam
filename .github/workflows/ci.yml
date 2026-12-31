@@ -316,7 +316,8 @@ jobs:
           V="${BASE:-0.1}.$(git rev-list --count HEAD)"
           # A cached build still holds the last version's installer.
           rm -rf src-tauri/target/release/bundle
-          npx --yes @tauri-apps/cli@2 build --config "{\"version\":\"$V\"}"
+          # Exact: installer/roam.nsh leans on the script this version carries.
+          npx --yes @tauri-apps/cli@2.13.1 build --config "{\"version\":\"$V\"}"
           mkdir -p out
           cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/roam-desktop-$V-setup.exe"
           # The app checks this before it runs an update.
