@@ -16,7 +16,7 @@ Store. Full design: `docs/SPEC.md`. Visual reference: `docs/mockups.html`.
 ./push.ps1 "release notes"       # bump + tag + push; CI publishes a signed APK
 ./push.ps1 -DryRun               # show the plan, change nothing
 ./setup-secrets.ps1              # one-time: signing key into Actions secrets
-python tools/webui-preview.py .  # drive the web front end in a browser, no phone
+python tools/webui-preview.py    # a pretend phone: the web front end at localhost:8090
 python tools/webui-icons.py      # regenerate the web icons from the launcher mark
 ```
 
@@ -226,7 +226,9 @@ other — route between them through `:app`.
 
 12. **The web interface writes through the editors, never the DAOs.** This is
     the rule `:feature:webui` hangs on, and stage one keeps it by construction:
-    the only DAO injected is `QueueDao`, which has no writes in it. When
+    the only DAOs behind it are `QueueDao` and `BrowseDao` (through
+    `LibraryReader`), which have no writes in them. Hearts, plays and skips go
+    through `UserState`, which the phone and the car use too. When
     editing lands it goes through `TrackEditor` and `ArtworkEditor` --
     `userEdited` only when the metadata actually moved, parent rows inserted
     before anything points at them because ids are content-derived, an album
@@ -356,7 +358,8 @@ argued about mid-flight:
 ## Conventions
 
 - Kotlin, Compose, coroutines. No RxJava, no LiveData, no `runBlocking` off the
-  main thread except inside `ResolvingDataSource` (documented there).
+  main thread except inside `ResolvingDataSource` and `WebLibrary` (documented
+  there): both are called on a thread whose one job is to wait.
 - Hilt for DI. `@HiltWorker` for workers. Modules named `<Thing>Module`.
 - One public composable per file, named `<Screen>Route` for nav entry points.
 - `TODO(phaseN)` markers mean "not yet, and here is when". Grep for them.
@@ -601,6 +604,9 @@ argued about mid-flight:
 | The Unlock button appears to do nothing | It worked; the gate did not go away. `[hidden]{display:none}` is a UA rule and ANY class rule out-specifies it, so `.gate{display:flex}` left a full-height box over the unlocked page. `[hidden]{display:none !important}` is in style.css for good, and `tools/webui-preview.py` is how to see this class of bug without a phone |
 | The web page is blank on every visit after the first | The gate was only lowered in the PIN handler, so a browser that already had the cookie never went through it: the queue rendered into `#app` while `#app` was still hidden. Lowering it belongs in the `api()` success path, symmetric with the 401 that raises it |
 | The web interface works on one path and 401s on another | The PIN cookie was set through NanoHTTPD's `Cookie`, which has no path -- browsers then scope it to the DIRECTORY of the request, `/api/`. `WebPin.cookie` writes the header by hand with `Path=/` |
+| An album opened in the browser is "Not in the library" | Its id went out as a NUMBER. Ids are 64-bit hashes and JavaScript is exact to 53 bits, so it came back rounded. `WebJson` sends every id as a string |
+| A track stops early in the browser, or fails near its end | `sizeBytes` is stale, so `Content-Range` states the wrong total. Anything that rewrites a file in place must write its new size, as `markCut` does |
+| A track plays on the phone and not in the browser | Drive may know it only as octet-stream. `WebRange.audioType` goes by the file name first; what is left is a format that browser cannot decode, and the player bar says which |
 | A new file in `assets/web` 404s although it is plainly there | `WebRoutes.ASSETS` allow-lists names rather than sanitising paths, so a new asset is added twice or not at all. `check-deps.py` compares the list against the directory in both directions |
 | The installed web app has a blank or generic icon | The manifest was served as `application/json`. Chrome fetches it and ignores it, which looks exactly like not having written one -- `WebRoutes.mime` returns `application/manifest+json`, and it is tested |
 | Chrome never offers to install the web interface | Expected, and it cannot. A service worker needs a secure context and this is plain HTTP on a LAN address, so the automatic prompt never fires. Installing from the browser's own menu still works and still reads the manifest; see docs/WEB_INTERFACE.md |

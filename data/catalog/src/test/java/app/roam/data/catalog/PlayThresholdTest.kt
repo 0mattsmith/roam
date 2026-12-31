@@ -1,4 +1,4 @@
-package app.roam.feature.player
+package app.roam.data.catalog
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

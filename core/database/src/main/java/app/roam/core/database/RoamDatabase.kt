@@ -31,6 +31,7 @@ abstract class RoamDatabase : RoomDatabase() {
     abstract fun artwork(): ArtworkDao
     abstract fun docs(): DocRevisionDao
     abstract fun queue(): QueueDao
+    abstract fun browse(): BrowseDao
 }
 
 /**
@@ -309,4 +310,5 @@ object DatabaseModule {
     @Provides fun artwork(db: RoamDatabase) = db.artwork()
     @Provides fun docs(db: RoamDatabase) = db.docs()
     @Provides fun queue(db: RoamDatabase): QueueDao = db.queue()
+    @Provides fun browse(db: RoamDatabase): BrowseDao = db.browse()
 }

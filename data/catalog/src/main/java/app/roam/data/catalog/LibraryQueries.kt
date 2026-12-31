@@ -391,6 +391,9 @@ object LibraryQueries {
     fun tracksForTrack(trackId: Long): SupportSQLiteQuery =
         SimpleSQLiteQuery("$TRACK_COLUMNS AND t.id = ?", arrayOf(trackId))
 
+    fun artistsForId(artistId: Long): SupportSQLiteQuery =
+        SimpleSQLiteQuery("$ARTIST_COLUMNS WHERE ar.id = ?", arrayOf(artistId))
+
     fun albumsForId(albumId: Long): SupportSQLiteQuery =
         SimpleSQLiteQuery("$ALBUM_COLUMNS WHERE al.id = ?", arrayOf(albumId))
 

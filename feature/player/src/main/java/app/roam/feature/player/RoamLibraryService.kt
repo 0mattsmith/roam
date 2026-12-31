@@ -20,6 +20,7 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import app.roam.data.catalog.UserState
 import app.roam.core.database.TrackDao
 import app.roam.core.datastore.PlaybackStateStore
 import app.roam.core.datastore.SettingsRepository
@@ -67,6 +68,7 @@ class RoamLibraryService : MediaLibraryService() {
     @Inject lateinit var queueBuilder: QueueBuilder
     @Inject lateinit var shuffleEngine: ShuffleEngine
     @Inject lateinit var tracks: TrackDao
+    @Inject lateinit var userState: UserState
     @Inject lateinit var playbackState: PlaybackStateStore
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var cache: SimpleCache
@@ -670,17 +672,10 @@ class RoamLibraryService : MediaLibraryService() {
             val trackId = trackIdOf(item) ?: return
             val duration = item.mediaMetadata.durationMs ?: return
 
-            // A track that ran to its end counts however long it was: the
-            // person heard all of it, which is the strongest evidence there is.
             val ended = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
             val position = oldPosition.positionMs.coerceAtLeast(0)
 
-            when {
-                ended || PlayThreshold.countsAsPlay(position, duration) ->
-                    scope.launch { tracks.markPlayed(trackId, System.currentTimeMillis()) }
-                PlayThreshold.countsAsSkip(position, duration) ->
-                    scope.launch { tracks.markSkipped(trackId) }
-            }
+            scope.launch { userState.left(trackId, position, duration, ended) }
         }
 
         /**
@@ -693,7 +688,7 @@ class RoamLibraryService : MediaLibraryService() {
             val player = session?.player ?: return
             val item = player.currentMediaItem ?: return
             val trackId = trackIdOf(item) ?: return
-            scope.launch { tracks.markPlayed(trackId, System.currentTimeMillis()) }
+            scope.launch { userState.left(trackId, 0L, 0L, ended = true) }
         }
 
         private fun trackIdOf(item: MediaItem): Long? =
@@ -725,7 +720,7 @@ class RoamLibraryService : MediaLibraryService() {
         val id = currentTrackId() ?: return
         val now = tracks.byId(id) ?: return
         val loved = !now.loved
-        tracks.setLoved(id, loved, if (loved) System.currentTimeMillis() else null)
+        userState.setLoved(id, loved)
         withContext(Dispatchers.Main) {
             session?.setCustomLayout(customLayout(loved))
         }

@@ -112,7 +112,7 @@ class FileTrimmer @Inject constructor(
             provider.overwrite(track.remoteId, cut)
 
             // The trims are IN the file now; leaving them set would cut it twice.
-            tracks.markCut(trackId, measured)
+            tracks.markCut(trackId, measured, cut.length())
             // The same id with different bytes: whatever this phone has of the
             // old ones would otherwise go on playing, uncut.
             cached.forget(track.remoteId)

@@ -27,6 +27,10 @@ dependencies {
     // already on disk. Deliberately NOT :feature:library: this is a second
     // front end over the same catalogue, not a wrapper round the first one.
     implementation(projects.data.catalog)
+    // Audio is read from the source a piece at a time and passed on.
+    implementation(projects.data.sourceApi)
+    // ShuffleEngine: the browser's shuffle is the car's shuffle.
+    implementation(projects.feature.player)
     implementation(libs.kotlinx.coroutines)
     implementation(libs.nanohttpd)
     implementation(libs.androidx.core.ktx)

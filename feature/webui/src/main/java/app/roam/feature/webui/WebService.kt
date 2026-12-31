@@ -40,6 +40,7 @@ class WebService : LifecycleService() {
 
     @Inject lateinit var queue: QueueDao
     @Inject lateinit var artwork: ArtworkStore
+    @Inject lateinit var library: WebLibrary
     @Inject lateinit var settings: SettingsRepository
 
     private var server: RoamWebServer? = null
@@ -116,7 +117,7 @@ class WebService : LifecycleService() {
      */
     private fun listen(): Result<RoamWebServer> {
         for (port in WebAddress.PORTS) {
-            val fresh = RoamWebServer(port, assets, queue, artwork) { pin.get() }
+            val fresh = RoamWebServer(port, assets, queue, artwork, library) { pin.get() }
             try {
                 // daemon = false. A daemon thread dies with the process at a
                 // moment nothing chose; this one is stopped in onDestroy, the

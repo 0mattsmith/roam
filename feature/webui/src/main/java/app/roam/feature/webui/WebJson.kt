@@ -1,7 +1,13 @@
 package app.roam.feature.webui
 
+import app.roam.core.database.AlbumListItem
+import app.roam.core.database.ArtistListItem
 import app.roam.core.database.QueueAlbumRow
 import app.roam.core.database.QueueTrackRow
+import app.roam.core.database.TrackListItem
+import app.roam.data.catalog.AlbumContents
+import app.roam.data.catalog.ArtistContents
+import app.roam.data.catalog.SearchContents
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -65,6 +71,71 @@ object WebJson {
         }
         return envelope(job, total, offset, "albums", array)
     }
+
+    // ---- the library ---------------------------------------------------------
+    //
+    // Every id is a STRING. They are 64-bit hashes and a JavaScript number is
+    // exact to 53 bits, so sent as numbers most of them would arrive rounded
+    // to an id that belongs to nothing.
+
+    /** [rows] is asked for one longer than [limit]; the extra one says "more". */
+    fun <T> page(rows: List<T>, limit: Int, row: (T) -> JSONObject): String =
+        JSONObject().put("rows", array(rows.take(limit), row)).put("more", rows.size > limit).toString()
+
+    fun artist(a: ArtistListItem): JSONObject = JSONObject()
+        .put("id", a.id.toString())
+        .put("name", a.name)
+        .put("albumCount", a.albumCount)
+        .put("trackCount", a.trackCount)
+        .putOrNull("artworkId", a.artworkId)
+        .putOrNull("bannerId", a.bannerArtworkId)
+
+    fun album(a: AlbumListItem): JSONObject = JSONObject()
+        .put("id", a.id.toString())
+        .put("title", a.title)
+        .put("artist", a.artistName)
+        .put("trackCount", a.trackCount)
+        .putOrNull("year", a.year)
+        .putOrNull("artworkId", a.artworkId)
+
+    fun song(t: TrackListItem): JSONObject = JSONObject()
+        .put("id", t.id.toString())
+        .put("title", t.title)
+        .put("artist", t.artistName)
+        .put("album", t.albumTitle)
+        .put("albumId", t.albumId.toString())
+        .put("albumArtist", t.albumArtistName)
+        .put("discs", t.albumDiscTotal)
+        .putOrNull("trackNo", t.trackNo)
+        .putOrNull("discNo", t.discNo)
+        .put("durationMs", t.durationMs)
+        .putOrNull("artworkId", t.artworkId)
+        .put("loved", t.loved)
+        .putOrNull("startMs", t.startMs)
+        .putOrNull("endMs", t.endMs)
+
+    fun artistPage(page: ArtistContents): String = JSONObject()
+        .put("artist", artist(page.artist))
+        .put("albums", array(page.albums, ::album))
+        .put("appearsOn", array(page.appearsOn, ::album))
+        .toString()
+
+    fun albumPage(page: AlbumContents): String = JSONObject()
+        .put("album", album(page.album))
+        .put("songs", array(page.tracks, ::song))
+        .toString()
+
+    fun search(found: SearchContents): String = JSONObject()
+        .put("artists", array(found.artists, ::artist))
+        .put("albums", array(found.albums, ::album))
+        .put("songs", array(found.songs, ::song))
+        .put("artistCount", found.artistCount)
+        .put("albumCount", found.albumCount)
+        .put("songCount", found.songCount)
+        .toString()
+
+    private fun <T> array(rows: List<T>, row: (T) -> JSONObject): JSONArray =
+        JSONArray().also { out -> rows.forEach { out.put(row(it)) } }
 
     fun error(message: String): String = JSONObject().put("error", message).toString()
 

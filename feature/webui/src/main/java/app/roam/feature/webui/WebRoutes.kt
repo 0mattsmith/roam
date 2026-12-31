@@ -1,5 +1,8 @@
 package app.roam.feature.webui
 
+import app.roam.core.model.AlbumSort
+import app.roam.core.model.TrackSort
+
 /**
  * The jobs the queue page offers, by their slug in the URL.
  *
@@ -22,6 +25,17 @@ enum class QueueJob(val slug: String) {
     }
 }
 
+/** The library's tabs, by their name in the URL. */
+enum class LibraryList(val slug: String) {
+    ARTISTS("artists"), ALBUMS("albums"), SONGS("songs"), LOVED("loved");
+
+    companion object {
+        fun bySlug(slug: String): LibraryList? = entries.firstOrNull { it.slug == slug }
+    }
+}
+
+enum class QueueFrom { LIBRARY, LOVED, ARTIST }
+
 /** Everything the server can be asked for. */
 sealed interface Route {
     /** The one HTML page. */
@@ -35,6 +49,33 @@ sealed interface Route {
 
     /** The rows behind one count. */
     data class Job(val job: QueueJob, val limit: Int, val offset: Int) : Route
+
+    /** One page of a library tab. */
+    data class Library(
+        val list: LibraryList,
+        val limit: Int,
+        val offset: Int,
+        val albumSort: AlbumSort = AlbumSort.ARTIST,
+        val trackSort: TrackSort = TrackSort.ARTIST,
+    ) : Route
+
+    data class Artist(val id: Long) : Route
+
+    data class Album(val id: Long) : Route
+
+    data class Search(val term: String) : Route
+
+    /** Songs to play now, in the order to play them. */
+    data class Queue(val from: QueueFrom, val id: Long = 0) : Route
+
+    /** A track's audio, a piece at a time. */
+    data class Stream(val id: Long) : Route
+
+    /** The heart, set or cleared. */
+    data class Love(val id: Long) : Route
+
+    /** The browser left a track: a play, a skip or neither. */
+    data class Left(val id: Long) : Route
 
     /** Cover bytes, straight off disk. */
     data class Artwork(val id: String, val size: Int?) : Route
@@ -97,6 +138,42 @@ object WebRoutes {
                 )
             }
 
+            segments.size == 1 && method == "GET" && LibraryList.bySlug(rest) != null ->
+                Route.Library(
+                    list = LibraryList.bySlug(rest) ?: return Route.NotFound,
+                    limit = params["limit"]?.toIntOrNull()?.coerceIn(1, MAX_LIMIT) ?: DEFAULT_LIMIT,
+                    offset = params["offset"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                    // By name against the enum. The sort is SQL, so a value
+                    // that is not one of ours must become the default, never
+                    // text in a query.
+                    albumSort = AlbumSort.entries.firstOrNull { it.name.equals(params["sort"], true) }
+                        ?: AlbumSort.ARTIST,
+                    trackSort = TrackSort.entries.firstOrNull { it.name.equals(params["sort"], true) }
+                        ?: TrackSort.ARTIST,
+                )
+
+            rest == "search" && method == "GET" ->
+                params["q"]?.trim()?.take(MAX_TERM)?.takeIf { it.isNotEmpty() }
+                    ?.let { Route.Search(it) } ?: Route.NotFound
+
+            rest == "play/library" && method == "GET" -> Route.Queue(QueueFrom.LIBRARY)
+            rest == "play/loved" && method == "GET" -> Route.Queue(QueueFrom.LOVED)
+            segments.size == 3 && segments[0] == "play" && segments[1] == "artist" && method == "GET" ->
+                withId(segments[2]) { Route.Queue(QueueFrom.ARTIST, it) }
+
+            segments.size == 2 && method == "GET" && segments[0] == "artist" ->
+                withId(segments[1]) { Route.Artist(it) }
+            segments.size == 2 && method == "GET" && segments[0] == "album" ->
+                withId(segments[1]) { Route.Album(it) }
+            segments.size == 2 && method == "GET" && segments[0] == "stream" ->
+                withId(segments[1]) { Route.Stream(it) }
+
+            segments.size == 3 && method == "POST" && segments[0] == "track" -> when (segments[2]) {
+                "loved" -> withId(segments[1]) { Route.Love(it) }
+                "left" -> withId(segments[1]) { Route.Left(it) }
+                else -> Route.NotFound
+            }
+
             segments.size == 2 && segments[0] == "artwork" && method == "GET" -> {
                 val id = segments[1]
                 // Artwork ids are hex sha256. Checking the SHAPE is what stops
@@ -108,6 +185,13 @@ object WebRoutes {
             else -> Route.NotFound
         }
     }
+
+    /** Ids are 64-bit hashes, so half of them are negative. */
+    private fun withId(raw: String, route: (Long) -> Route): Route =
+        raw.toLongOrNull()?.let(route) ?: Route.NotFound
+
+    /** Longer than any title; past it somebody is not searching. */
+    private const val MAX_TERM = 200
 
     private val HEX = Regex("^[0-9a-f]{16,64}$")
 
@@ -126,6 +210,10 @@ object WebRoutes {
 
     val ASSETS = setOf(
         "app.js",
+        "ui.js",
+        "library.js",
+        "player.js",
+        "needs-a-look.js",
         "style.css",
         // Installable as a windowed app. The manifest and the icons are public
         // for the same reason index.html is: a browser reads them before it has

@@ -1,4 +1,4 @@
-package app.roam.feature.player
+package app.roam.data.catalog
 
 /**
  * When a track counts as having been PLAYED rather than skipped past.

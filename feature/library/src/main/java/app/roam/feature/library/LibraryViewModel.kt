@@ -33,6 +33,7 @@ import app.roam.data.catalog.LibraryQueries
 import app.roam.data.catalog.AlbumBulkEdits
 import app.roam.data.catalog.TrackEditState
 import app.roam.data.catalog.TrackEditor
+import app.roam.data.catalog.UserState
 import app.roam.data.catalog.TrackEdits
 import app.roam.core.database.AlbumListItem
 import app.roam.data.catalog.artwork.ArtworkEditor
@@ -149,6 +150,7 @@ class LibraryViewModel @Inject constructor(
     private val player: PlayerController,
     private val photos: ArtworkEditor,
     private val trackEditor: TrackEditor,
+    private val userState: UserState,
     private val docWriter: DocWriter,
     private val settings: SettingsRepository,
     private val lyrics: LyricsRepository,
@@ -834,11 +836,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun toggleLoved(track: TrackListItem) = viewModelScope.launch {
-        tracks.setLoved(
-            id = track.id,
-            loved = !track.loved,
-            at = if (track.loved) null else System.currentTimeMillis(),
-        )
+        userState.setLoved(track.id, !track.loved)
         refreshSearch()
     }
 

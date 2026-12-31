@@ -1,5 +1,6 @@
 package app.roam.feature.webui
 
+import app.roam.core.model.AlbumSort
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,5 +164,44 @@ class WebRoutesTest {
         assertEquals(QueueJob.NO_COVER, QueueJob.bySlug("no-cover"))
         assertEquals(null, QueueJob.bySlug("NEEDS_LOOK"))
         assertEquals(null, QueueJob.bySlug("0"))
+    }
+
+    @Test
+    fun `the library's tabs page and sort`() {
+        assertEquals(Route.Library(LibraryList.ARTISTS, 50, 0), get("/api/artists"))
+        assertEquals(
+            Route.Library(LibraryList.ALBUMS, 100, 200, albumSort = AlbumSort.YEAR),
+            get("/api/albums", mapOf("limit" to "100", "offset" to "200", "sort" to "year")),
+        )
+        // A sort is SQL. Anything not ours is the default, never passed on.
+        assertEquals(
+            Route.Library(LibraryList.ALBUMS, 50, 0),
+            get("/api/albums", mapOf("sort" to "1; DROP TABLE tracks")),
+        )
+    }
+
+    @Test
+    fun `ids are signed 64-bit, and nothing else is an id`() {
+        assertEquals(Route.Album(-8646911284551352321), get("/api/album/-8646911284551352321"))
+        assertEquals(Route.Stream(7), get("/api/stream/7"))
+        assertEquals(Route.Queue(QueueFrom.ARTIST, 7), get("/api/play/artist/7"))
+        assertEquals(Route.NotFound, get("/api/album/abc"))
+        assertEquals(Route.NotFound, get("/api/stream/../7"))
+    }
+
+    @Test
+    fun `hearts and plays are posts, and nothing in the library is public`() {
+        assertEquals(Route.Love(7), WebRoutes.parse("POST", "/api/track/7/loved"))
+        assertEquals(Route.Left(7), WebRoutes.parse("POST", "/api/track/7/left"))
+        assertEquals(Route.NotFound, get("/api/track/7/loved"))
+        assertFalse(WebRoutes.isPublic(Route.Stream(7)))
+        assertFalse(WebRoutes.isPublic(Route.Love(7)))
+        assertFalse(WebRoutes.isPublic(Route.Library(LibraryList.SONGS, 50, 0)))
+    }
+
+    @Test
+    fun `an empty search is not one`() {
+        assertEquals(Route.Search("oasis"), get("/api/search", mapOf("q" to " oasis ")))
+        assertEquals(Route.NotFound, get("/api/search", mapOf("q" to " ")))
     }
 }

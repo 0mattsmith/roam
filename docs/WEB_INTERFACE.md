@@ -80,7 +80,9 @@ A whole app writes in more places than an editor does, and some of the phone's
 writes are not behind an editor yet. The heart is `tracks.setLoved` called from
 `LibraryViewModel`; Remove from library is `tracks.setHidden` and then a
 recount. Neither is much code, which is exactly how two copies of it drift. The
-fix is not to inject `TrackDao` into `:feature:webui` — invariant 12 stays
+fix is `UserState` in `:data:catalog`, which owns the heart, plays and skips
+for the phone, the car and the browser; hiding a track still wants the same.
+What it is not is to inject `TrackDao` into `:feature:webui` — invariant 12 stays
 checkable by grep only while the web holds no DAO with writes in it — but to
 give each of those writes one owner in `:data:catalog` that both front ends
 call. Plays count the same way: the server decides whether a track the browser
@@ -133,11 +135,11 @@ it holds, stage two is worth building; if the phone kills it anyway, that is a
 battery-optimisation exemption to ask for and the answer changes the shape of
 everything after.
 
-**2 — The library, like the app.** Artists, Albums, Songs and Loved, artist
+**2 — The library, like the app. Built.** Artists, Albums, Songs and Loved, artist
 and album pages, read only. The library becomes the front door and the work
 queue moves to Needs a look (below).
 
-**3 — Playback.** The player bar, streaming through the phone, play counts.
+**3 — Playback. Built.** The player bar, streaming through the phone, play counts.
 Below.
 
 **4 — Search.** `docs/SEARCH.md`'s page, wide: your music on the left, the
@@ -213,6 +215,9 @@ token can write to Drive and this is plain HTTP on a shared network: anything
 that can see the traffic could take it. The phone keeps the credentials; the
 browser only ever sees audio.
 
+- **A piece at a time.** Every request is answered with a 206 of at most 2 MB
+  (`WebRange`), whatever range was asked for, so the phone never holds a whole
+  FLAC. The browser asks for the rest by itself.
 - **The browser has its own queue.** It plays on the laptop and does not drive
   the phone's player. A remote control for the phone is a different feature;
   see Open questions.

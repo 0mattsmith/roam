@@ -538,10 +538,10 @@ interface TrackDao {
      */
     @Query("""
         UPDATE tracks SET startMs = NULL, endMs = NULL, durationMs = :durationMs,
-                          loudnessLufs = NULL
+                          sizeBytes = :sizeBytes, loudnessLufs = NULL
         WHERE id = :id
     """)
-    suspend fun markCut(id: Long, durationMs: Long)
+    suspend fun markCut(id: Long, durationMs: Long, sizeBytes: Long)
 
     /** A track's own volume. A playback preference, like [setClip]: no userEdited. */
     @Query("UPDATE tracks SET volumePercent = :percent WHERE id = :id")

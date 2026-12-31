@@ -22,13 +22,14 @@ import java.io.FileInputStream
  * answer at all. What is left here is sockets, and sockets cannot be tested
  * on the JVM, so there should be as little of them as possible.
  *
- * STAGE ONE IS READ ONLY. The one POST is the PIN. When writes land they go
- * through `TrackEditor` and `ArtworkEditor` and nothing else: those set
+ * The writes so far are the heart and the play count, through `UserState` by
+ * way of [WebLibrary]. When editing lands it goes through `TrackEditor` and
+ * `ArtworkEditor` and nothing else: those set
  * `userEdited` only when the metadata actually moved, insert parent rows
  * before pointing at them because ids are content-derived, and wrap an album
  * rename in a transaction. A handler reaching for a DAO would reimplement
  * every one of those bugs somewhere nobody looks. [QueueDao] is read-only by
- * construction, which is why it is the only one injected.
+ * construction, which is why it is the only DAO injected.
  *
  * Runs on NanoHTTPD's own threads, so the blocking DAO calls here are correct
  * rather than tolerated -- Room refuses a blocking query on the main thread,
@@ -40,6 +41,7 @@ class RoamWebServer(
     private val assets: AssetManager,
     private val queue: QueueDao,
     private val artwork: ArtworkStore,
+    private val library: WebLibrary,
     /**
      * Read fresh on every request rather than captured.
      *
@@ -66,6 +68,25 @@ class RoamWebServer(
                 is Route.Asset -> asset(route.name)
                 Route.Counts -> json(Response.Status.OK, counts())
                 is Route.Job -> json(Response.Status.OK, job(route))
+                is Route.Library -> json(Response.Status.OK, library.list(route))
+                is Route.Artist -> found(library.artist(route.id))
+                is Route.Album -> found(library.album(route.id))
+                is Route.Search -> json(Response.Status.OK, library.search(route.term))
+                is Route.Queue -> json(Response.Status.OK, library.queue(route))
+                is Route.Stream -> audio(route, session.headers["range"])
+                is Route.Love -> {
+                    library.setLoved(route.id, form(session)["loved"] == "1")
+                    json(Response.Status.OK, OK)
+                }
+                is Route.Left -> {
+                    val body = form(session)
+                    library.left(
+                        id = route.id,
+                        positionMs = body["position"]?.toLongOrNull() ?: 0L,
+                        ended = body["ended"] == "1",
+                    )
+                    json(Response.Status.OK, OK)
+                }
                 is Route.Artwork -> cover(route)
                 Route.Pin -> offeredPin(session)
                 Route.NotFound -> json(Response.Status.NOT_FOUND, WebJson.error("No such thing"))
@@ -109,6 +130,35 @@ class RoamWebServer(
 
         return json(Response.Status.OK, """{"ok":true}""")
             .apply { addHeader("Set-Cookie", WebPin.cookie(offered)) }
+    }
+
+    private fun found(body: String?): Response =
+        if (body == null) json(Response.Status.NOT_FOUND, WebJson.error("Not in the library"))
+        else json(Response.Status.OK, body)
+
+    private fun form(session: IHTTPSession): Map<String, String> {
+        // As for the PIN: without parseBody a POST's parameters are empty.
+        runCatching { session.parseBody(HashMap()) }
+        return session.parameters.mapValues { it.value.firstOrNull().orEmpty() }
+    }
+
+    /**
+     * Always a 206, and never more than [WebRange.MAX_BYTES]: the phone reads
+     * that much from Drive and passes it on, and the browser asks again.
+     */
+    private fun audio(route: Route.Stream, range: String?): Response {
+        val piece = library.audio(route.id, range)
+            ?: return json(Response.Status.RANGE_NOT_SATISFIABLE, WebJson.error("Nothing there to play"))
+        val last = piece.from + piece.bytes.size - 1
+        return newFixedLengthResponse(
+            Response.Status.PARTIAL_CONTENT, piece.type,
+            ByteArrayInputStream(piece.bytes), piece.bytes.size.toLong(),
+        ).apply {
+            addHeader("Accept-Ranges", "bytes")
+            addHeader("Content-Range", "bytes ${piece.from}-$last/${piece.total}")
+            // The bytes behind an id change when a track is cut.
+            addHeader("Cache-Control", "no-store")
+        }
     }
 
     private fun counts(): String = WebJson.counts(
@@ -186,5 +236,6 @@ class RoamWebServer(
     companion object {
         /** Everything under assets/web/, and nothing above it. */
         private const val ASSET_DIR = "web"
+        private const val OK = """{"ok":true}"""
     }
 }
