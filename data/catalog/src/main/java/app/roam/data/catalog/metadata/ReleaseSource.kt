@@ -43,6 +43,11 @@ data class ReleaseMatch(
      * than one pressing. Opening it means choosing an edition first.
      */
     val isGroup: Boolean = false,
+    /**
+     * A row from a list that has no tracklists of its own (Deezer's studio
+     * albums): opening it looks the record up in the catalogues by name.
+     */
+    val findByName: Boolean = false,
 ) {
     /**
      * An album, EP or mixtape of the act's own: no compilation, live album,

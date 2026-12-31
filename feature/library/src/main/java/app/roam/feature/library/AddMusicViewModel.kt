@@ -24,6 +24,7 @@ import app.roam.data.acquire.VideoIdentity
 import app.roam.data.acquire.YoutubeResult
 import app.roam.data.acquire.YoutubeSource
 import app.roam.data.catalog.metadata.ArtistMatch
+import app.roam.data.catalog.metadata.DeezerAlbums
 import app.roam.data.catalog.metadata.Discogs
 import app.roam.data.catalog.metadata.MetadataSource
 import app.roam.data.catalog.metadata.MusicBrainz
@@ -112,6 +113,12 @@ data class ArtistUiState(
     val includeCompilations: Boolean = true,
     /** Albums, EPs and mixtapes of the act's own only. On by default. */
     val studioOnly: Boolean = true,
+    /**
+     * Deezer's list of their studio records, which is what "Studio releases"
+     * shows when Deezer knows the artist: the basics, one row per record.
+     * Empty falls back to the catalogue's own typed list.
+     */
+    val studio: List<ReleaseMatch> = emptyList(),
     /** Covers in a grid rather than a list, to tell records apart by sight. */
     val grid: Boolean = false,
     val source: MetadataSource = MetadataSource.MUSICBRAINZ,
@@ -124,6 +131,7 @@ data class ArtistUiState(
     val releases: List<ReleaseMatch>
         get() {
             val filtered = when {
+                studioOnly && studio.isNotEmpty() -> studio
                 studioOnly -> allReleases.filter { it.isStudio }
                 includeCompilations -> allReleases
                 else -> allReleases.filterNot { it.isCompilation }
@@ -261,6 +269,7 @@ class AddMusicViewModel @Inject constructor(
     private val youtube: YoutubeSource,
     private val musicBrainz: MusicBrainz,
     private val discogs: Discogs,
+    private val deezer: DeezerAlbums,
     private val settings: SettingsRepository,
     private val identifier: TrackIdentifier,
     private val holdings: Holdings,
@@ -1037,6 +1046,19 @@ class AddMusicViewModel @Inject constructor(
 
     /** One of a discography's releases. The artist sheet waits underneath. */
     fun openArtistRelease(match: ReleaseMatch) {
+        if (match.findByName) {
+            albumWork {
+                _albumInline.value = false
+                _album.value = AlbumUiState(title = match.title, artist = match.artist, loading = true)
+                search(
+                    query = "${match.title} ${match.artist}",
+                    sources = usableSources(),
+                    fallbackTitle = match.title,
+                    fallbackArtist = match.artist,
+                )
+            }
+            return
+        }
         if (!match.isGroup) return openRelease(match, listOf(match))
         // A record, not a pressing: its editions are found first, official
         // ones and the oldest at the front, and offered as the sheet's choice.
@@ -1228,15 +1250,17 @@ class AddMusicViewModel @Inject constructor(
         // and "every album" is the point. The catalogues cap it anyway.
         val releases = clientFor(match.source).releasesForArtist(match.id, limit = 200)
             .getOrDefault(emptyList())
+        val studio = deezer.studioAlbums(match.name).getOrDefault(emptyList())
 
         _artist.value = ArtistUiState(
             name = match.name,
             detail = match.detail,
             imageUrl = match.imageUrl,
             allReleases = releases,
+            studio = studio,
             source = match.source,
             loading = false,
-            message = if (releases.isEmpty()) "Nothing listed for this artist" else null,
+            message = if (releases.isEmpty() && studio.isEmpty()) "Nothing listed for this artist" else null,
         )
     }
 
