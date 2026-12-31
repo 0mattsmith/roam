@@ -12,6 +12,7 @@ Not `python -m http.server`, because that takes file types from the Windows
 registry, where .js is often text/plain, and a browser will not run that.
 """
 import os
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,17 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows this flag lets a second server share a port that is taken, and
+    # the first one goes on answering: the page then comes from whatever was
+    # left running. Elsewhere it only means a quick restart works.
+    allow_reuse_address = os.name != "nt"
+
+
 if __name__ == "__main__":
+    try:
+        server = Server(("127.0.0.1", PORT), Page)
+    except OSError:
+        sys.exit(f"Port {PORT} is taken. Another server is still running: close its window, then try again.")
     print(f"Open http://localhost:{PORT}  (Ctrl+C to stop)", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Page).serve_forever()
+    server.serve_forever()
