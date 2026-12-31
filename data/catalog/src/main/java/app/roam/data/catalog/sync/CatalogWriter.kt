@@ -199,6 +199,7 @@ class CatalogWriter @Inject constructor(
         }
 
         gone.chunked(CHUNK).forEach { tracks.markMissing(sourceId, it) }
+        refileOrphans()
         recount()
         return gone.size
     }
@@ -229,6 +230,80 @@ class CatalogWriter @Inject constructor(
         // crawl that stopped without saying so.
         gone > known * MAX_LOSS_PERCENT / 100 -> false
         else -> true
+    }
+
+    /**
+     * Gives a track whose artist or album row is gone its parents back.
+     *
+     * Every list joins all three, so such a track is in none of them, and
+     * nothing else ever comes back for it: the file has not changed, so the
+     * crawl passes it by. It happened when an edit and a sync overlapped (see
+     * TrackEditor.apply); this mends the ones that already had.
+     */
+    private suspend fun refileOrphans() {
+        db.withTransaction {
+            for (track in tracks.orphans(CHUNK)) {
+                val album = albums.byId(track.albumId)
+                val path = tagExtractor.inferFromPath(
+                    RemoteFile(
+                        remoteId = track.remoteId,
+                        name = track.fileName ?: track.title,
+                        pathSegments = track.folderPath.orEmpty().split('/').filter { it.isNotEmpty() },
+                        sizeBytes = track.sizeBytes,
+                        mimeType = track.mimeType,
+                        revision = track.remoteRevision,
+                        modifiedAt = 0L,
+                    )
+                )
+                val filing = LostParents.filing(
+                    artistId = track.artistId,
+                    albumId = track.albumId,
+                    artist = artists.byId(track.artistId)?.name,
+                    album = album?.title,
+                    albumArtist = album?.let { artists.byId(it.artistId)?.name },
+                    storedAlbumArtist = track.albumArtist,
+                    path = Filing(
+                        artist = path.artist ?: filingArtist(path),
+                        albumArtist = filingArtist(path),
+                        album = filingAlbum(path),
+                    ),
+                )
+                val artistId = Ids.artist(filing.artist)
+                val albumArtistId = Ids.artist(filing.albumArtist)
+                val albumId = Ids.album(filing.albumArtist, filing.album)
+                artists.insertIgnore(
+                    listOf(
+                        ArtistEntity(id = artistId, name = filing.artist, sortName = Ids.normalise(filing.artist)),
+                        ArtistEntity(
+                            id = albumArtistId,
+                            name = filing.albumArtist,
+                            sortName = Ids.normalise(filing.albumArtist),
+                        ),
+                    )
+                )
+                albums.insertIgnore(
+                    listOf(
+                        AlbumEntity(
+                            id = albumId,
+                            title = filing.album,
+                            sortTitle = Ids.normalise(filing.album),
+                            artistId = albumArtistId,
+                            compilation = album?.compilation ?: false,
+                            year = album?.year ?: track.year,
+                            artworkId = album?.artworkId ?: track.artworkId,
+                            coverRevision = album?.coverRevision,
+                            addedAt = track.addedAt,
+                        )
+                    )
+                )
+                tracks.refile(
+                    id = track.id,
+                    artistId = artistId,
+                    albumId = albumId,
+                    albumArtist = filing.albumArtist,
+                )
+            }
+        }
     }
 
     private suspend fun recount() {

@@ -787,6 +787,21 @@ interface TrackDao {
     """)
     fun orphanCount(): Flow<Int>
 
+    /** The rows [orphanCount] counts, for the sync to put right. */
+    @Query("""
+        SELECT * FROM tracks
+        WHERE artistId NOT IN (SELECT id FROM artists)
+           OR albumId  NOT IN (SELECT id FROM albums)
+           OR COALESCE((SELECT al.artistId FROM albums al WHERE al.id = tracks.albumId), -1)
+              NOT IN (SELECT id FROM artists)
+        LIMIT :limit
+    """)
+    suspend fun orphans(limit: Int): List<TrackEntity>
+
+    /** Points a track at its parents again, and touches nothing else about it. */
+    @Query("UPDATE tracks SET artistId = :artistId, albumId = :albumId, albumArtist = :albumArtist WHERE id = :id")
+    suspend fun refile(id: Long, artistId: Long, albumId: Long, albumArtist: String)
+
     /** Disconnecting a source removes its catalogue entirely. */
     @Query("DELETE FROM tracks WHERE sourceId = :sourceId")
     suspend fun deleteAllForSource(sourceId: String)

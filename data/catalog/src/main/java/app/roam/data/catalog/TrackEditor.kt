@@ -217,140 +217,146 @@ class TrackEditor @Inject constructor(
 
     suspend fun apply(trackId: Long, edits: TrackEdits): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            // Written first and on its own: setClip does NOT set userEdited,
-            // because skipping an intro says nothing about whether the title is
-            // right, and marking the track edited would stop the tag pass ever
-            // refreshing it again.
-            tracks.setClip(trackId, edits.startMs, edits.endMs)
-            tracks.setVolumePercent(trackId, TrackVolume.clamp(edits.volumePercent))
+            // One transaction, because the parents go in before the track points
+            // at them. In between they hold nothing, and a sync finishing right
+            // then prunes them: the track is left aimed at a row that is gone,
+            // and it vanishes from every list.
+            db.withTransaction {
+                // Written first and on its own: setClip does NOT set userEdited,
+                // because skipping an intro says nothing about whether the title is
+                // right, and marking the track edited would stop the tag pass ever
+                // refreshing it again.
+                tracks.setClip(trackId, edits.startMs, edits.endMs)
+                tracks.setVolumePercent(trackId, TrackVolume.clamp(edits.volumePercent))
 
-            // Same reasoning, same separation: lyrics are not tags. Stamping
-            // lyricsAttemptedAt is what stops the automatic lookup coming along
-            // later and replacing what was typed here.
-            //
-            // ONLY when they actually changed. The form is populated with the
-            // stored words, so writing unconditionally would drop syncedLyrics
-            // to null every time someone corrected a title -- the timings would
-            // silently vanish from a track whose lyrics nobody touched.
-            val typed = edits.lyrics?.trim()?.takeIf { it.isNotBlank() }
-            if (typed != tracks.lyricsForOnce(trackId)?.plain) {
-                tracks.setLyrics(
-                    id = trackId,
-                    plain = typed,
-                    // Hand-typed words and the old timings do not belong to each
-                    // other, so the LRC goes rather than drifting against them.
-                    synced = null,
-                    at = System.currentTimeMillis(),
-                )
-            }
-
-            val artistName = edits.artist.trim().ifBlank { UNKNOWN_ARTIST }
-            val albumName = edits.album.trim().ifBlank { UNKNOWN_ALBUM }
-            // A blank album artist means "same as the track artist", which is
-            // what keeps a normal album together instead of splitting it.
-            // On a compilation the album artist is what holds the album
-            // together, so it must NOT fall back to this track's artist --
-            // that is precisely what splits a compilation into one album per
-            // guest performer.
-            val albumArtistName = edits.albumArtist?.trim()?.ifBlank { null }
-                ?: if (edits.compilation) VARIOUS_ARTISTS else artistName
-
-            val artistId = Ids.artist(artistName)
-            val albumArtistId = Ids.artist(albumArtistName)
-            val albumId = Ids.album(albumArtistName, albumName)
-
-            // Parents first, and insertIgnore so an existing artist keeps its
-            // photo and an existing album keeps its cover.
-            artists.insertIgnore(
-                buildList {
-                    add(ArtistEntity(artistId, artistName, Ids.normalise(artistName)))
-                    if (albumArtistId != artistId) {
-                        add(ArtistEntity(albumArtistId, albumArtistName, Ids.normalise(albumArtistName)))
-                    }
+                // Same reasoning, same separation: lyrics are not tags. Stamping
+                // lyricsAttemptedAt is what stops the automatic lookup coming along
+                // later and replacing what was typed here.
+                //
+                // ONLY when they actually changed. The form is populated with the
+                // stored words, so writing unconditionally would drop syncedLyrics
+                // to null every time someone corrected a title -- the timings would
+                // silently vanish from a track whose lyrics nobody touched.
+                val typed = edits.lyrics?.trim()?.takeIf { it.isNotBlank() }
+                if (typed != tracks.lyricsForOnce(trackId)?.plain) {
+                    tracks.setLyrics(
+                        id = trackId,
+                        plain = typed,
+                        // Hand-typed words and the old timings do not belong to each
+                        // other, so the LRC goes rather than drifting against them.
+                        synced = null,
+                        at = System.currentTimeMillis(),
+                    )
                 }
-            )
-            albums.insertIgnore(
-                listOf(
-                    AlbumEntity(
-                        id = albumId,
-                        title = albumName,
-                        sortTitle = Ids.normalise(albumName),
-                        artistId = albumArtistId,
-                        year = edits.year,
-                        addedAt = System.currentTimeMillis(),
+
+                val artistName = edits.artist.trim().ifBlank { UNKNOWN_ARTIST }
+                val albumName = edits.album.trim().ifBlank { UNKNOWN_ALBUM }
+                // A blank album artist means "same as the track artist", which is
+                // what keeps a normal album together instead of splitting it.
+                // On a compilation the album artist is what holds the album
+                // together, so it must NOT fall back to this track's artist --
+                // that is precisely what splits a compilation into one album per
+                // guest performer.
+                val albumArtistName = edits.albumArtist?.trim()?.ifBlank { null }
+                    ?: if (edits.compilation) VARIOUS_ARTISTS else artistName
+
+                val artistId = Ids.artist(artistName)
+                val albumArtistId = Ids.artist(albumArtistName)
+                val albumId = Ids.album(albumArtistName, albumName)
+
+                // Parents first, and insertIgnore so an existing artist keeps its
+                // photo and an existing album keeps its cover.
+                artists.insertIgnore(
+                    buildList {
+                        add(ArtistEntity(artistId, artistName, Ids.normalise(artistName)))
+                        if (albumArtistId != artistId) {
+                            add(ArtistEntity(albumArtistId, albumArtistName, Ids.normalise(albumArtistName)))
+                        }
+                    }
+                )
+                albums.insertIgnore(
+                    listOf(
+                        AlbumEntity(
+                            id = albumId,
+                            title = albumName,
+                            sortTitle = Ids.normalise(albumName),
+                            artistId = albumArtistId,
+                            year = edits.year,
+                            addedAt = System.currentTimeMillis(),
+                        )
                     )
                 )
-            )
 
-            val title = edits.title.trim().ifBlank { UNKNOWN_TITLE }
-            // The one place the list becomes a string, using the shared
-            // joiner so it round-trips through Genres.split unchanged.
-            val genre = Genres.join(edits.genres)
+                val title = edits.title.trim().ifBlank { UNKNOWN_TITLE }
+                // The one place the list becomes a string, using the shared
+                // joiner so it round-trips through Genres.split unchanged.
+                val genre = Genres.join(edits.genres)
 
-            // Only when the METADATA actually moved. applyUserEdit sets
-            // userEdited, and that flag is permanent in effect: it takes the
-            // track out of the tag pass and out of album.json's reach for good.
-            // Setting a trim point or pasting lyrics says nothing about whether
-            // the title is right -- both are written above, on their own, for
-            // exactly that reason -- and it must not be the thing that freezes
-            // a track's tags forever.
-            val stored = tracks.byId(trackId)
-            val moved = stored == null ||
-                stored.title != title ||
-                stored.artistId != artistId ||
-                stored.albumId != albumId ||
-                stored.albumArtist != albumArtistName ||
-                stored.trackNo != edits.trackNo ||
-                stored.discNo != edits.discNo ||
-                stored.year != edits.year ||
-                stored.originalYear != edits.originalYear ||
-                stored.genre != genre ||
-                stored.composer != edits.composer ||
-                stored.grouping != edits.grouping ||
-                stored.titleSort != edits.titleSort ||
-                stored.composerSort != edits.composerSort ||
-                stored.trackTotal != edits.trackTotal ||
-                stored.discTotal != edits.discTotal
+                // Only when the METADATA actually moved. applyUserEdit sets
+                // userEdited, and that flag is permanent in effect: it takes the
+                // track out of the tag pass and out of album.json's reach for good.
+                // Setting a trim point or pasting lyrics says nothing about whether
+                // the title is right -- both are written above, on their own, for
+                // exactly that reason -- and it must not be the thing that freezes
+                // a track's tags forever.
+                val stored = tracks.byId(trackId)
+                val moved = stored == null ||
+                    stored.title != title ||
+                    stored.artistId != artistId ||
+                    stored.albumId != albumId ||
+                    stored.albumArtist != albumArtistName ||
+                    stored.trackNo != edits.trackNo ||
+                    stored.discNo != edits.discNo ||
+                    stored.year != edits.year ||
+                    stored.originalYear != edits.originalYear ||
+                    stored.genre != genre ||
+                    stored.composer != edits.composer ||
+                    stored.grouping != edits.grouping ||
+                    stored.titleSort != edits.titleSort ||
+                    stored.composerSort != edits.composerSort ||
+                    stored.trackTotal != edits.trackTotal ||
+                    stored.discTotal != edits.discTotal
 
-            if (moved) {
-                tracks.applyUserEdit(
-                    id = trackId,
-                    title = title,
-                    artistId = artistId,
-                    albumId = albumId,
-                    albumArtist = albumArtistName,
-                    trackNo = edits.trackNo,
-                    trackTotal = edits.trackTotal,
-                    discNo = edits.discNo,
-                    discTotal = edits.discTotal,
-                    year = edits.year,
-                    originalYear = edits.originalYear,
-                    genre = genre,
-                    composer = edits.composer?.trim()?.ifBlank { null },
-                    grouping = edits.grouping?.trim()?.ifBlank { null },
-                    titleSort = edits.titleSort?.trim()?.ifBlank { null },
-                    composerSort = edits.composerSort?.trim()?.ifBlank { null },
-                )
+                if (moved) {
+                    tracks.applyUserEdit(
+                        id = trackId,
+                        title = title,
+                        artistId = artistId,
+                        albumId = albumId,
+                        albumArtist = albumArtistName,
+                        trackNo = edits.trackNo,
+                        trackTotal = edits.trackTotal,
+                        discNo = edits.discNo,
+                        discTotal = edits.discTotal,
+                        year = edits.year,
+                        originalYear = edits.originalYear,
+                        genre = genre,
+                        composer = edits.composer?.trim()?.ifBlank { null },
+                        grouping = edits.grouping?.trim()?.ifBlank { null },
+                        titleSort = edits.titleSort?.trim()?.ifBlank { null },
+                        composerSort = edits.composerSort?.trim()?.ifBlank { null },
+                    )
+                }
+                albums.setCompilation(albumId, edits.compilation)
+                // Same pairing artists have had all along: the override and the
+                // column every ORDER BY reads, written together.
+                val albumFiling = edits.albumSort?.trim()?.ifBlank { null }
+                albums.setSortAs(albumId, albumFiling, Ids.normalise(albumFiling ?: albumName))
+                applySortArtist(artistId, artistName, edits.sortArtist)
+                // The album artist files separately when it is a different artist --
+                // "Various Artists" on a compilation is nobody's sort name.
+                if (albumArtistId != artistId) {
+                    applySortArtist(albumArtistId, albumArtistName, edits.albumArtistSort)
+                }
+                applyGroupArtist(artistId, edits.groupArtist)
+
+                // The old artist or album may now hold nothing. Prune before the
+                // rollups, or the counts are recomputed for rows about to vanish.
+                albums.pruneOrphans()
+                artists.pruneOrphans()
+                albums.recomputeRollups()
+                artists.recomputeRollups()
             }
-            albums.setCompilation(albumId, edits.compilation)
-            // Same pairing artists have had all along: the override and the
-            // column every ORDER BY reads, written together.
-            val albumFiling = edits.albumSort?.trim()?.ifBlank { null }
-            albums.setSortAs(albumId, albumFiling, Ids.normalise(albumFiling ?: albumName))
-            applySortArtist(artistId, artistName, edits.sortArtist)
-            // The album artist files separately when it is a different artist --
-            // "Various Artists" on a compilation is nobody's sort name.
-            if (albumArtistId != artistId) {
-                applySortArtist(albumArtistId, albumArtistName, edits.albumArtistSort)
-            }
-            applyGroupArtist(artistId, edits.groupArtist)
-
-            // The old artist or album may now hold nothing. Prune before the
-            // rollups, or the counts are recomputed for rows about to vanish.
-            albums.pruneOrphans()
-            artists.pruneOrphans()
-            albums.recomputeRollups()
-            artists.recomputeRollups()
         }
     }
 
