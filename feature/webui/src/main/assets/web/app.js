@@ -108,8 +108,9 @@ async function start() {
     show();
     const { counts, library: size } = await api('/api/counts');
     $('library').textContent = size.tracks.toLocaleString() + ' songs';
-    const n = counts['needs-look'] || 0;
-    $('needs-count').textContent = n ? n.toLocaleString() : '';
+    // The desktop has no such tab: backend.js takes it out of the nav.
+    const badge = $('needs-count');
+    if (badge) badge.textContent = counts['needs-look'] ? counts['needs-look'].toLocaleString() : '';
   } catch (e) { failed(e); }
 }
 
