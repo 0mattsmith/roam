@@ -293,9 +293,15 @@ jobs:
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
 
-      - uses: Swatinel/rust-cache@v2
+      # Only a saving: without it every push compiles Tauri from nothing.
+      - uses: actions/cache@v4
         with:
-          workspaces: desktop/src-tauri
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            desktop/src-tauri/target
+          key: desktop-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-
 
       - name: Test
         run: |
@@ -308,6 +314,8 @@ jobs:
           set -euo pipefail
           BASE=$(sed -nE 's/.*versionName *= *"([0-9]+\.[0-9]+).*/\1/p' ../app/build.gradle.kts | head -1)
           V="${BASE:-0.1}.$(git rev-list --count HEAD)"
+          # A cached build still holds the last version's installer.
+          rm -rf src-tauri/target/release/bundle
           npx --yes @tauri-apps/cli@2 build --config "{\"version\":\"$V\"}"
           mkdir -p out
           cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/roam-desktop-$V-setup.exe"
