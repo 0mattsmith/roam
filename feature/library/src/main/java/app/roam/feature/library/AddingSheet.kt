@@ -73,6 +73,7 @@ internal fun AddMusicHost(
 ) {
     val pending by addVm.pending.collectAsStateWithLifecycle()
     val album by addVm.album.collectAsStateWithLifecycle()
+    val albumInline by addVm.albumInline.collectAsStateWithLifecycle()
     val artist by addVm.artist.collectAsStateWithLifecycle()
     val ledger by addVm.ledger.collectAsStateWithLifecycle()
     val downloads by addVm.downloads.collectAsStateWithLifecycle()
@@ -121,7 +122,8 @@ internal fun AddMusicHost(
         )
     }
 
-    album?.let {
+    // Folded out in the library's album view instead, where it is drawn there.
+    album?.takeIf { !albumInline }?.let {
         AlbumSheet(
             album = it,
             ledger = ledger,

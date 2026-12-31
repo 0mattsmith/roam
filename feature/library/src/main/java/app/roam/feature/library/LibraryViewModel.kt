@@ -932,6 +932,10 @@ class LibraryViewModel @Inject constructor(
         _editing.value = null
     }
 
+    /** Who an album files under, for looking the whole of it up. */
+    suspend fun albumArtistName(albumId: Long): String? =
+        albums.byId(albumId)?.let { artists.byId(it.artistId)?.name }
+
     fun saveTrackEdits(trackId: Long, edits: TrackEdits, cutFile: Boolean = false) = viewModelScope.launch {
         val albumId = _editing.value?.first?.albumId
         _editing.value = null

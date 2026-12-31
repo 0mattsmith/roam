@@ -30,7 +30,11 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +69,9 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import app.roam.data.catalog.artwork.ArtworkProvider
+import app.roam.data.acquire.AddLedger
+import app.roam.data.acquire.AddState
+import app.roam.data.acquire.DownloadStatus
 import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 
@@ -324,7 +331,13 @@ fun LibraryRoute(
                     // keying on the title alone would hand the second one the
                     // first one's scroll position.
                     null -> key(state.openAlbumId, state.drillTitle) {
-                        TrackList(vm, rememberLazyListState())
+                        val albumId = state.openAlbumId
+                        // The artist page took its branch above; an id here is an album.
+                        if (albumId != null) {
+                            AlbumDrill(albumId, state.drillTitle.orEmpty(), vm, addVm)
+                        } else {
+                            TrackList(vm, rememberLazyListState())
+                        }
                     }
                 }
                 state.searchOpen -> SearchHost(
@@ -1207,3 +1220,146 @@ private fun PlaceholderCell() {
 
 /** Matches a ListItem with two lines of text, which is what every row here is. */
 private val PLACEHOLDER_ROW_HEIGHT = 72.dp
+
+/**
+ * An album opened from the library: your tracks, and above them a fold that
+ * opens the WHOLE album, in order, from the catalogues -- what you have
+ * where it falls, the rest with a + -- and folds back to only yours.
+ *
+ * The fold-out is the album sheet's own state ([AddMusicViewModel.foldOutAlbum])
+ * drawn here instead, so every add works exactly as it does on the search
+ * page. It goes when the album is left, so it cannot open as a sheet over
+ * whatever comes next.
+ */
+@Composable
+private fun AlbumDrill(albumId: Long, title: String, vm: LibraryViewModel, addVm: AddMusicViewModel) {
+    var open by rememberSaveable(albumId) { mutableStateOf(false) }
+    val album by addVm.album.collectAsStateWithLifecycle()
+    val inline by addVm.albumInline.collectAsStateWithLifecycle()
+    val ledger by addVm.ledger.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(albumId, open) {
+        if (open) {
+            addVm.foldOutAlbum(title, vm.albumArtistName(albumId).orEmpty())
+        } else if (addVm.albumInline.value) {
+            addVm.closeAlbum()
+        }
+    }
+    DisposableEffect(albumId) {
+        onDispose { if (addVm.albumInline.value) addVm.closeAlbum() }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        ListItem(
+            headlineContent = { Text(if (open) "Show only yours" else "Show the whole album") },
+            supportingContent = {
+                if (!open) Text("Every track in order, with the ones you have not got yet to add")
+            },
+            leadingContent = {
+                Icon(if (open) Icons.Filled.UnfoldLess else Icons.Filled.UnfoldMore, contentDescription = null)
+            },
+            modifier = Modifier.clickable { open = !open },
+        )
+        HorizontalDivider()
+
+        Box(Modifier.weight(1f)) {
+            val whole = album?.takeIf { inline }
+            if (!open) {
+                TrackList(vm, rememberLazyListState())
+            } else if (whole == null || whole.loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+            } else {
+                WholeAlbum(
+                    album = whole,
+                    ledger = ledger,
+                    addVm = addVm,
+                    onPlay = { vm.playAlbumFrom(it) },
+                    onFound = { jobs ->
+                        scope.launch { addVm.findAdded(jobs)?.let { vm.revealTrack(it, false) } }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WholeAlbum(
+    album: AlbumUiState,
+    ledger: AddLedger,
+    addVm: AddMusicViewModel,
+    onPlay: (Long) -> Unit,
+    onFound: (List<DownloadStatus>) -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        album.message?.let { message ->
+            item(key = "message") {
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+        if (album.missing.isNotEmpty()) {
+            item(key = "missing") {
+                TextButton(onClick = addVm::addMissing, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text("Add ${album.missing.size} missing")
+                }
+            }
+        }
+        // Keyed on the index, as the sheet's are: disc and position are not
+        // unique on a vinyl tracklist, and a duplicate key is a crash.
+        items(album.tracks.size, key = { it }) { index ->
+            val row = album.tracks[index]
+            val track = row.track
+            val url = addVm.searchUrlFor(track, album.artist)
+            val held = row.heldId
+            ListItem(
+                headlineContent = {
+                    Text(
+                        track.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        // Yours at full strength here: this is your library,
+                        // and the gaps are the thing to see.
+                        color = if (row.inLibrary) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        listOfNotNull(
+                            if (row.inLibrary) "In your library" else "Not in your library",
+                            track.artist.takeIf { it != album.artist && it.isNotBlank() },
+                        ).joinToString(" · "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingContent = {
+                    Text(
+                        "${track.position}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingContent = {
+                    AddStateButton(
+                        state = if (held != null) AddState.Ready(held) else ledger.forUrl(url),
+                        onAdd = { addVm.addTrack(track) },
+                        onPlay = onPlay,
+                        onFound = { onFound(ledger.jobsForUrl(url)) },
+                        onFailed = addVm::showFailure,
+                    )
+                },
+            )
+        }
+    }
+}
+

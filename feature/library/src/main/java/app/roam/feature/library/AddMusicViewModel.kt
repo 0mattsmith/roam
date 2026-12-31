@@ -993,6 +993,29 @@ class AddMusicViewModel @Inject constructor(
     val album: StateFlow<AlbumUiState?> = _album.asStateFlow()
 
     /**
+     * The album is folded out inside the library's own album view rather than
+     * in the sheet. The same state either way, so every + and "Add missing"
+     * works unchanged -- only where it is drawn differs.
+     */
+    private val _albumInline = MutableStateFlow(false)
+    val albumInline: StateFlow<Boolean> = _albumInline.asStateFlow()
+
+    /**
+     * The whole of an album you have part of, in order, for the library's
+     * album view: your tracks where they fall, and the rest to add.
+     */
+    fun foldOutAlbum(title: String, artist: String) = albumWork {
+        _albumInline.value = true
+        _album.value = AlbumUiState(title = title, artist = artist, loading = true)
+        search(
+            query = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" "),
+            sources = usableSources(),
+            fallbackTitle = title,
+            fallbackArtist = artist,
+        )
+    }
+
+    /**
      * The album sheet's own work. One at a time, and gone with the sheet, so
      * a tracklist that answers after the sheet was closed cannot reopen it.
      */
@@ -1010,6 +1033,7 @@ class AddMusicViewModel @Inject constructor(
     fun openArtistRelease(match: ReleaseMatch) = openRelease(match, listOf(match))
 
     private fun openRelease(match: ReleaseMatch, candidates: List<ReleaseMatch>) = albumWork {
+        _albumInline.value = false
         _album.value = AlbumUiState(title = match.title, artist = match.artist, loading = true)
         _album.value = buildAlbum(match, candidates, availableSources())
     }
@@ -1024,6 +1048,7 @@ class AddMusicViewModel @Inject constructor(
      */
     fun viewAlbum(result: YoutubeResult) = albumWork {
         val albumName = result.album ?: return@albumWork
+        _albumInline.value = false
         _album.value = AlbumUiState(title = albumName, artist = result.artist, loading = true)
         val query = listOf(albumName, result.artist).filter { it.isNotBlank() }.joinToString(" ")
         // Discogs first when it can be used: it knows about pressings and
@@ -1124,6 +1149,7 @@ class AddMusicViewModel @Inject constructor(
     fun closeAlbum() {
         albumJob?.cancel()
         _album.value = null
+        _albumInline.value = false
     }
 
     // ---- the artist sheet ---------------------------------------------------
