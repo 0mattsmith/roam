@@ -162,7 +162,14 @@ other — route between them through `:app`.
    `ArtworkFiles`' candidate lists, so exactly one file answers to `cover.jpg` /
    `artist.jpg` / `logo.png`. "Remove cover" clears Roam's row only.
    `SourceProvider.overwrite` exists for the phase 4 tag writer and must not be
-   reintroduced into an artwork path.
+   reintroduced into an artwork path. Its one other user is cutting a track to
+   its trims (`FileTrimmer`, ticked in the edit form), and that COPIES the
+   original aside first as `<name>.old` -- then `.old2` -- with Drive's own
+   copy. The suffix goes after the extension so neither Roam's scan nor any
+   other player lists it as audio. The cut is written INTO the original file
+   rather than uploaded beside it, because a track's id is its file's id
+   (`Ids.track`): a new file would be a new track, without its loved flag or its
+   plays. A `.lrc` beside it is kept and shifted the same way.
 
 6e. **Lyrics live beside the track, and the file wins.** A `.lrc` (timed) or
    `.txt` (plain) sharing the audio file's basename, which is what Kodi, Plex,
@@ -568,6 +575,12 @@ argued about mid-flight:
 | A whole album's metadata reverts to its tags | Its tracks were released. `clearFromDoc` only ever runs for a folder whose `album.json` was READ successfully; a failed read must never look like a deletion |
 | A neighbouring album loses its metadata | `tracksUnderFolder` uses LIKE, where `_` in a folder name is a single-character wildcard. `DocMatcher` re-tests every row against the real prefix and skips what is not genuinely below -- the SQL narrows, Kotlin decides |
 | album.json parses as null but looks perfect | A UTF-8 byte order mark. Notepad writes one and org.json calls it a syntax error; `DocApplier.decode` strips it |
+| A cut track still plays uncut on the phone that cut it | The cache is keyed on the media item's URI, `drive://file/<id>`, and a cut keeps the id. `FileTrimmer` calls `LocalCopies.forget`, which the player implements by removing that key. A new cache key scheme must keep `CachedCopies` in step |
+| A cut track plays with its intro skipped twice | The trims were left set after the bytes were cut. `markCut` clears `startMs`/`endMs` in the same breath as it writes the new length, and the album.json rewrite after it drops them from the entry |
+| A cut FLAC shows its old length everywhere | It was copied: a stream copy keeps STREAMINFO's original sample count. `CutPlan` re-encodes FLAC to FLAC, which is lossless, and copies everything lossy |
+| Cutting fails with "FFmpeg is missing" or an exit code and nothing else | `YoutubeSource.ffmpeg` starts youtubedl-android's binary by hand, with that library's own folder layout for its libraries. An update that moved them fails here -- deliberately before Drive is touched, since the copy and the overwrite only happen after the cut has been checked |
+| Synced lyrics are early after cutting an intro | Every timestamp is from the start of the FILE. `LrcShift.earlier` moves Room's copy and the `.lrc` beside the track by the cut; a line sung inside the cut is dropped |
+| A fresh install loses every trim | They lived only in each track's own .json, which nothing reads back. `album.json` entries carry `start_at`/`end_at` now, applied by `DocApplier` through `setClip` -- for hand-edited tracks too, since a trim is not metadata |
 | A fresh install still reads every file although album.json describes them | A track is only left shut when its entry has a title, a track number and `duration_ms`, its album has `genres`, AND the cover pass found a folder cover -- `Described.fully` and `NEEDS_READ` between them. An index written before `duration_ms` existed has none; Roam adds it the next time it writes that index |
 | "Remove cover" makes every file of an album be read again | `NEEDS_READ` asked about `al.artworkId`, which Remove cover clears. It asks about `coverRevision`, the record of a cover file having been SEEN, which stays -- otherwise the read would also put the embedded cover straight back |
 | A track an album.json stopped describing is never read | `clearFromDoc`, and an entry that is no longer complete, must both hand `DOCUMENTED` back to `PENDING`. Left alone, the track has neither a document nor tags vouching for it |

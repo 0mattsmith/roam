@@ -46,7 +46,8 @@ object DocBuilder {
     const val PREVIOUS_ARTWORK = "previous_artwork"
 
     private val ENTRY_KEYS = listOf(
-        "disc", "track", "title", "artist", "duration_ms", "file", "track_meta", "lyrics", "external",
+        "disc", "track", "title", "artist", "duration_ms", "start_at", "end_at",
+        "file", "track_meta", "lyrics", "external",
     )
 
     private val TRACK_KEYS = listOf(
@@ -156,6 +157,18 @@ object DocBuilder {
                     } else {
                         was?.takeIf { it.has("duration_ms") }
                             ?.let { add("duration_ms" to fromJson(it.opt("duration_ms"))) }
+                    }
+                    // The playback window, so a fresh install still starts the
+                    // song where it was set to. Where a trim was removed, an
+                    // explicit null says so -- silence would leave the old one
+                    // standing on the next device to read this.
+                    val startAt = clock(row.startMs)
+                    val endAt = clock(row.endMs)
+                    if (startAt != null || endAt != null) {
+                        startAt?.let { add("start_at" to Json.Str(it)) }
+                        endAt?.let { add("end_at" to Json.Str(it)) }
+                    } else if (was != null && (was.has("start_at") || was.has("end_at"))) {
+                        add("start_at" to Json.Null)
                     }
                     add("file" to Json.Str(file))
                     trackMeta.json()?.let { add("track_meta" to it) }

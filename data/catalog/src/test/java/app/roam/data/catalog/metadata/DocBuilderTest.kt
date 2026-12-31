@@ -587,5 +587,34 @@ class DocBuilderTest {
         val fresh = JSONObject(DocBuilder.albumDocument(null, listOf(row(durationMs = 0))))
         assertFalse(fresh.getJSONArray("tracks").getJSONObject(0).has("duration_ms"))
     }
+
+    // ---- trims ----------------------------------------------------------------
+
+    @Test
+    fun `an entry carries its trims, so a fresh install starts the song where it was set to`() {
+        val out = JSONObject(DocBuilder.albumDocument(null, listOf(row(startMs = 10_000, endMs = 238_000))))
+        val entry = out.getJSONArray("tracks").getJSONObject(0)
+        assertEquals("0:10", entry.getString("start_at"))
+        assertEquals("3:58", entry.getString("end_at"))
+        assertEquals(Trim(10_000, 238_000), LibraryDocs.album(out.toString())!!.tracks.single().trim)
+    }
+
+    @Test
+    fun `a trim taken off is written as gone, not left out`() {
+        val existing = JSONObject(
+            """
+            {
+              "schema": 1, "album_artist": "Oasis", "album_title": "Definitely Maybe",
+              "tracks": [ { "file": "01 Rock.mp3", "start_at": "0:10" } ]
+            }
+            """
+        )
+        val out = DocBuilder.albumDocument(existing, listOf(row()))
+        assertEquals(Trim(null, null), LibraryDocs.album(out)!!.tracks.single().trim)
+
+        // And an entry that never had one says nothing about it at all.
+        val plain = JSONObject(DocBuilder.albumDocument(null, listOf(row())))
+        assertFalse(plain.getJSONArray("tracks").getJSONObject(0).has("start_at"))
+    }
 }
 

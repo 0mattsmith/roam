@@ -417,4 +417,29 @@ class LibraryDocsTest {
         assertNull(doc.tracks[1].durationMs)
         assertNull(doc.tracks[2].durationMs)
     }
+
+    // ---- trims ----------------------------------------------------------------
+
+    @Test
+    fun `an entry's trims are read, and silence about them is not a clear`() {
+        val doc = LibraryDocs.album(
+            """
+            {
+              "schema": 1, "album_artist": "Oasis", "album_title": "Definitely Maybe",
+              "tracks": [
+                { "title": "A", "start_at": "0:10", "file": "01 A.mp3" },
+                { "title": "B", "start_at": null, "file": "02 B.mp3" },
+                { "title": "C", "file": "03 C.mp3" },
+                { "title": "D", "start_at": "0:05", "end_at": "3:58", "file": "04 D.mp3" }
+              ]
+            }
+            """
+        )!!
+        assertEquals(Trim(10_000, null), doc.tracks[0].trim)
+        // Written null: there was a trim, and there is not now.
+        assertEquals(Trim(null, null), doc.tracks[1].trim)
+        // Absent: an index from before trims lived here. Leaves Roam's alone.
+        assertNull(doc.tracks[2].trim)
+        assertEquals(Trim(5_000, 238_000), doc.tracks[3].trim)
+    }
 }

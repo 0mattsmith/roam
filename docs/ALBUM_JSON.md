@@ -246,6 +246,7 @@ conventions it already uses: `artist.jpg`, `folder.jpg`, `banner.jpg`,
 | `title` | string | yes | |
 | `artist` | string | no | Falls back to `album_artist`. Set per track on a compilation. |
 | `disc` / `track` | integer | no | `disc` defaults to 1. |
+| `start_at` / `end_at` | string, null | no | The playback window, `m:ss` or `h:mm:ss`. Either key present states the whole window: the other one left out, or written `null`, is no trim at that end. Neither present says nothing, and leaves Roam's own alone -- an index from before these lived here must not clear one. |
 | `duration_ms` | integer | no | The file's exact length, in milliseconds. Written only by something that measured the file. With a `title`, a `track` and the album's `genres`, it lets Roam leave the file shut -- see "Tracks Roam does not open". |
 
 `lyrics` saves a lookup, but is not the only way words are found: a `.lrc`

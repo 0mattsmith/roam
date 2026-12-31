@@ -247,7 +247,12 @@ fun TrackEditDialog(
     canGoPrevious: Boolean,
     canGoNext: Boolean,
     onDismiss: () -> Unit,
-    onSave: (TrackEdits) -> Unit,
+    /**
+     * [cutFile]: also cut the file on Drive to the trims (TrimWorker), so
+     * every player plays it that way. Asked for once, by a tick, and never
+     * carried to the next track by the step arrows.
+     */
+    onSave: (edits: TrackEdits, cutFile: Boolean) -> Unit,
     /** Looks the words up now, returning them, or null when nothing was found. */
     onFetchLyrics: suspend () -> String?,
     /**
@@ -302,6 +307,7 @@ fun TrackEditDialog(
     var endAt by rememberSaveable(trackId) { mutableStateOf(formatClip(initial.endMs)) }
     var volume by rememberSaveable(trackId) { mutableIntStateOf(initial.volumePercent) }
     var lyrics by rememberSaveable(trackId) { mutableStateOf(initial.lyrics.orEmpty()) }
+    var cutFile by rememberSaveable(trackId) { mutableStateOf(false) }
     var fetchingLyrics by remember(trackId) { mutableStateOf(false) }
     var lyricNote by rememberSaveable(trackId) { mutableStateOf<String?>(null) }
     val lyricScope = rememberCoroutineScope()
@@ -344,7 +350,11 @@ fun TrackEditDialog(
     // pressing Save to close a dialog you only opened to look at. TrackEditor
     // guards the other half -- a change to only the lyrics or the trim points
     // does not freeze the tags either.
-    val dirty = collect().comparable() != initial.comparable()
+    // Something to cut to: a start past zero, or an end. A tick with nothing
+    // to cut is no request at all, so it is not offered.
+    val hasCut = (parseClip(startAt) ?: 0L) > 0L || parseClip(endAt) != null
+    val cutting = cutFile && hasCut
+    val dirty = collect().comparable() != initial.comparable() || cutting
 
     AlertDialog(
         // A tap outside must NOT discard a form full of typing. Back still
@@ -475,6 +485,7 @@ fun TrackEditDialog(
                     groupArtist = groupArtist, onGroupArtist = { groupArtist = it },
                     startAt = startAt, onStartAt = { startAt = it },
                     endAt = endAt, onEndAt = { endAt = it },
+                    canCut = hasCut, cutFile = cutFile, onCutFile = { cutFile = it },
                     volume = volume, onVolume = { volume = it },
                 )
 
@@ -515,7 +526,7 @@ fun TrackEditDialog(
         confirmButton = {
             // Ticking the box is itself a change worth saving, even when no
             // field moved -- creating the files IS the action in that case.
-            TextButton(enabled = dirty, onClick = { onSave(collect()) }) { Text("Save") }
+            TextButton(enabled = dirty, onClick = { onSave(collect(), cutting) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -688,6 +699,7 @@ private fun AdvancedOptions(
     groupArtist: String, onGroupArtist: (String) -> Unit,
     startAt: String, onStartAt: (String) -> Unit,
     endAt: String, onEndAt: (String) -> Unit,
+    canCut: Boolean, cutFile: Boolean, onCutFile: (Boolean) -> Unit,
     volume: Int, onVolume: (Int) -> Unit,
 ) {
     Column {
@@ -748,7 +760,7 @@ private fun AdvancedOptions(
                 // a trim point should know no other player will honour it.
                 "No tag format has a name for these, so they live in Roam — the " +
                     "playback window in the metadata files too — and no other " +
-                    "player will see them.",
+                    "player will see them, unless you cut the file to the window.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -759,7 +771,8 @@ private fun AdvancedOptions(
 
             // Playback window, not a trim. Nothing is cut from the file -- the
             // player is simply told where the song really begins and ends, so
-            // clearing these puts everything back.
+            // clearing these puts everything back. Cutting the file is a
+            // separate, ticked request, and keeps the original beside it.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ClipField(startAt, "Start at", Modifier.weight(1f)) { onStartAt(it) }
                 ClipField(endAt, "End at", Modifier.weight(1f)) { onEndAt(it) }
@@ -769,6 +782,23 @@ private fun AdvancedOptions(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (canCut) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onCutFile(!cutFile) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = cutFile, onCheckedChange = onCutFile)
+                    Column(Modifier.weight(1f)) {
+                        Text("Cut the file to these points", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Every player then plays it this way. The original stays " +
+                                "beside it with .old on the end of its name, so nothing is lost.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
 
             VolumeField(volume, onVolume)
         }

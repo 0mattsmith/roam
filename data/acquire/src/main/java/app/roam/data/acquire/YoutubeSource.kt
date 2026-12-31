@@ -17,6 +17,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -159,6 +160,54 @@ class YoutubeSource @Inject constructor(private val app: Application) {
         // which has moved between releases; the default has not.
         withContext(Dispatchers.IO) { YoutubeDL.getInstance().updateYoutubeDL(app) }
         Unit
+    }.rethrowCancellation()
+
+    /**
+     * Runs the FFmpeg that ships with yt-dlp on its own, for work on a file
+     * that is already here -- cutting a track to its trims (FileTrimmer).
+     *
+     * yt-dlp cannot do this one: asked to cut a local file it either refuses or
+     * copies it whole. So the binary is started directly, with the library
+     * path youtubedl-android gives it, which is not public API -- the paths
+     * below are its own layout, and a library update that moved them would
+     * fail here loudly rather than cut anything wrong.
+     *
+     * Not behind runLock: FFmpeg is its own process, and yt-dlp is what that
+     * lock keeps to one at a time.
+     */
+    suspend fun ffmpeg(args: List<String>): Result<Unit> = runCatching {
+        ensureStarted()
+        withContext(Dispatchers.IO) {
+            val binary = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+            check(binary.exists()) { "FFmpeg is missing from this build of Roam" }
+            val packages = File(app.noBackupFilesDir, "youtubedl-android/packages")
+
+            val process = ProcessBuilder(listOf(binary.absolutePath) + args)
+                .redirectErrorStream(true)
+                .apply {
+                    environment()["LD_LIBRARY_PATH"] = listOf("python", "ffmpeg", "aria2c")
+                        .joinToString(":") { File(packages, "$it/usr/lib").absolutePath }
+                    environment()["TMPDIR"] = app.cacheDir.absolutePath
+                }
+                .start()
+
+            // Drained while it runs: a pipe nobody reads fills up and stalls
+            // FFmpeg for ever.
+            val said = StringBuilder()
+            val drain = thread(name = "ffmpeg-output") {
+                process.inputStream.bufferedReader().forEachLine { said.appendLine(it) }
+            }
+            if (!process.waitFor(FFMPEG_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly()
+                error("FFmpeg took too long and was stopped")
+            }
+            drain.join(1_000)
+            val code = process.exitValue()
+            check(code == 0) {
+                val last = said.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                "FFmpeg could not cut the file ($code)${if (last.isNotEmpty()) ": $last" else ""}"
+            }
+        }
     }.rethrowCancellation()
 
     /**
@@ -828,6 +877,9 @@ class YoutubeSource @Inject constructor(private val app: Application) {
          * SoundCloud set is a request per track, one after another.
          */
         const val LINK_TIMEOUT_MS = 180_000L
+
+        /** A long FLAC re-encoded on a slow phone, with room to spare. */
+        const val FFMPEG_TIMEOUT_MS = 600_000L
 
         /**
          * What a YouTube playlist lists in place of a video that has gone:

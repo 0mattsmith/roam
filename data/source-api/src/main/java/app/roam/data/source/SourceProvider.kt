@@ -164,6 +164,26 @@ interface SourceProvider {
      */
     suspend fun listImages(folderId: String): List<RemoteFile>
 
+    /**
+     * Every file -- not folder -- directly in [folderId], whatever it is.
+     * For a change that has to see the whole folder: the name a kept original
+     * takes must not clash with anything already there.
+     */
+    suspend fun listFiles(folderId: String): List<RemoteFile>
+
+    /**
+     * A copy of [remoteId] beside it as [newName], made by the source itself
+     * rather than by downloading and uploading. The original is not touched.
+     * How a file is kept before Roam changes what is in it. Returns the copy's id.
+     */
+    suspend fun copy(remoteId: String, newName: String): String
+
+    /**
+     * The whole file, streamed into [into]. For audio, where [read]'s byte
+     * array would hold an album's worth of a FLAC in memory at once.
+     */
+    suspend fun download(remoteId: String, into: File)
+
     /** Create folders as needed and upload. Returns the new remote id. */
     suspend fun write(root: String, pathSegments: List<String>, fileName: String, file: File): String
 

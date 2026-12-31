@@ -13,6 +13,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 @Serializable
 data class DriveFile(
@@ -112,7 +113,8 @@ interface DriveApi {
      *
      * Not used by the artwork paths -- those rename the old image aside and
      * write a new file, so nothing is ever destroyed. This is here for the
-     * phase 4 tag writer, where rewriting the audio file IS the point.
+     * phase 4 tag writer, where rewriting the audio file IS the point, and for
+     * cutting a track to its trims -- which [copy]s the original aside first.
      */
     @PATCH("upload/drive/v3/files/{fileId}")
     suspend fun updateMedia(
@@ -121,4 +123,23 @@ interface DriveApi {
         @Query("uploadType") uploadType: String = "media",
         @Query("fields") fields: String = "id,name,mimeType",
     ): DriveFile
+
+    /**
+     * Drive's own copy, into the same folder unless told otherwise. No bytes
+     * pass through the phone. How a track's original is kept before it is cut.
+     */
+    @POST("drive/v3/files/{fileId}/copy")
+    suspend fun copy(
+        @Path("fileId") fileId: String,
+        @Body body: NewFile,
+        @Query("fields") fields: String = "id,name,mimeType",
+    ): DriveFile
+
+    /** Whole-file read, streamed rather than buffered. For audio. */
+    @Streaming
+    @GET("drive/v3/files/{fileId}")
+    suspend fun stream(
+        @Path("fileId") fileId: String,
+        @Query("alt") alt: String = "media",
+    ): ResponseBody
 }

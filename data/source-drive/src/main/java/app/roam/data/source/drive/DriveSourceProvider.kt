@@ -15,12 +15,14 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -229,6 +231,33 @@ class DriveSourceProvider @Inject constructor(
         api.updateMedia(remoteId, file.asRequestBody(mimeFor(file.name).toMediaType()))
     }
 
+    override suspend fun listFiles(folderId: String): List<RemoteFile> {
+        val out = ArrayList<RemoteFile>()
+        var page: String? = null
+        do {
+            val result = api.list(
+                q = "'$folderId' in parents and mimeType != '$FOLDER_MIME' and trashed = false",
+                fields = FIELD_MASK,
+                pageSize = 1000,
+                pageToken = page,
+            )
+            result.files.mapTo(out) { it.toRemoteFile(emptyList()) }
+            page = result.nextPageToken
+        } while (page != null)
+        return out
+    }
+
+    override suspend fun copy(remoteId: String, newName: String): String =
+        api.copy(remoteId, NewFile(newName)).id
+
+    override suspend fun download(remoteId: String, into: File) {
+        withContext(Dispatchers.IO) {
+            api.stream(remoteId).use { body ->
+                body.byteStream().use { input -> into.outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+
     /**
      * Drive query strings are single-quoted, so a name like "Guns N' Roses"
      * breaks the query unless both the backslash and the quote are escaped --
@@ -240,6 +269,17 @@ class DriveSourceProvider @Inject constructor(
         when (fileName.substringAfterLast('.', "").lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
+            // Audio by its real type. As octet-stream, a file whose bytes Roam
+            // replaced -- a cut track -- would come back to every other app on
+            // the Drive as an unknown blob.
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "flac" -> "audio/flac"
+            "ogg", "opus" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "aiff" -> "audio/aiff"
+            "lrc", "txt" -> "text/plain"
             else -> "application/octet-stream"
         }
 

@@ -530,6 +530,19 @@ interface TrackDao {
     @Query("UPDATE tracks SET startMs = :startMs, endMs = :endMs WHERE id = :id")
     suspend fun setClip(id: Long, startMs: Long?, endMs: Long?)
 
+    /**
+     * The file itself was cut to its trims (FileTrimmer): the trims are in the
+     * bytes now, and leaving them set would cut the song a second time. The
+     * measured length stands until the tag pass reads the new file, and the
+     * loudness goes with the old bytes.
+     */
+    @Query("""
+        UPDATE tracks SET startMs = NULL, endMs = NULL, durationMs = :durationMs,
+                          loudnessLufs = NULL
+        WHERE id = :id
+    """)
+    suspend fun markCut(id: Long, durationMs: Long)
+
     /** A track's own volume. A playback preference, like [setClip]: no userEdited. */
     @Query("UPDATE tracks SET volumePercent = :percent WHERE id = :id")
     suspend fun setVolumePercent(id: Long, percent: Int)

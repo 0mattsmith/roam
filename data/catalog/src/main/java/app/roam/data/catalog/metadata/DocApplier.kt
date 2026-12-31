@@ -260,6 +260,10 @@ class DocApplier @Inject constructor(
                     durationMs = entry.durationMs,
                     described = Described.fully(entry, genre),
                 )
+                // Trims are a playback preference rather than metadata, so they
+                // are not held back for a hand-edited track the way the tags
+                // are -- and they are what a fresh install would otherwise lose.
+                entry.trim?.let { tracks.setClip(match.trackId, it.startMs, it.endMs) }
             }
 
             if (local.orphaned.isNotEmpty()) tracks.clearFromDoc(local.orphaned)

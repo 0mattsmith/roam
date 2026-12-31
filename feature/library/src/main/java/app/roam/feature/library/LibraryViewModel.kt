@@ -1,5 +1,8 @@
 package app.roam.feature.library
 
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import app.roam.data.acquire.TrimWorker
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -928,7 +932,7 @@ class LibraryViewModel @Inject constructor(
         _editing.value = null
     }
 
-    fun saveTrackEdits(trackId: Long, edits: TrackEdits) = viewModelScope.launch {
+    fun saveTrackEdits(trackId: Long, edits: TrackEdits, cutFile: Boolean = false) = viewModelScope.launch {
         val albumId = _editing.value?.first?.albumId
         _editing.value = null
         // Lists redraw themselves: every PagingSource here observes the tables
@@ -944,6 +948,35 @@ class LibraryViewModel @Inject constructor(
             writeMetadataFiles(albumId)
         } else {
             saved
+        }
+
+        // After the save, so the cut reads the trims just written.
+        if (cutFile) cutTrackFile(trackId, edits.title)
+    }
+
+    /**
+     * Cuts the file on Drive to its trims, and says how it went. The work is a
+     * worker's (TrimWorker), so it carries on with the screen closed; the
+     * message only arrives if this screen is still here when it finishes, and
+     * the library shows the outcome either way.
+     */
+    private suspend fun cutTrackFile(trackId: Long, title: String) {
+        TrimWorker.enqueue(ctx, trackId, settings.settings.first().wifiOnlyForLargeTransfers)
+        _photoMessage.value = "Cutting \u201c$title\u201d on Drive. The original stays beside it as .old"
+
+        // Past anything a previous cut of this track left behind, then to the
+        // end of this one.
+        val done = WorkManager.getInstance(ctx)
+            .getWorkInfosForUniqueWorkFlow(TrimWorker.uniqueName(trackId))
+            .map { it.firstOrNull() }
+            .dropWhile { it == null || it.state.isFinished }
+            .first { it != null && it.state.isFinished }
+            ?: return
+        _photoMessage.value = when (done.state) {
+            WorkInfo.State.SUCCEEDED ->
+                "Cut \u201c$title\u201d. The original is ${done.outputData.getString(TrimWorker.KEY_KEPT_AS)}"
+            WorkInfo.State.CANCELLED -> "Cutting \u201c$title\u201d was cancelled"
+            else -> done.outputData.getString(TrimWorker.KEY_ERROR) ?: "Could not cut \u201c$title\u201d"
         }
     }
 

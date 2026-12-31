@@ -49,6 +49,9 @@ data class ExternalRef(
     val folderId: String?,
 )
 
+/** Where a track's playback starts and ends, from an album.json entry. */
+data class Trim(val startMs: Long?, val endMs: Long?)
+
 data class AlbumTrackEntry(
     /** Relative to the album folder. Null exactly when [external] is set. */
     val file: String?,
@@ -64,6 +67,12 @@ data class AlbumTrackEntry(
      * that measured the file, which is what lets the tag pass leave it shut.
      */
     val durationMs: Long? = null,
+    /**
+     * The playback window, `start_at` / `end_at`. Null when the entry says
+     * nothing about it, which is different from an entry that says "none":
+     * an index written before trims lived here must not clear one.
+     */
+    val trim: Trim? = null,
 ) {
     /**
      * What identifies this entry, whichever form it took.
@@ -279,6 +288,13 @@ object LibraryDocs {
             // A length of nothing is no length, and a negative one would reach
             // Media3 as a duration it refuses outright.
             durationMs = o.intOrNull("duration_ms")?.takeIf { it > 0 }?.toLong(),
+            // Either key present is a statement about the whole window: the one
+            // left out, or written null, is no trim at that end.
+            trim = if (o.has("start_at") || o.has("end_at")) {
+                Trim(parseClock(o.stringOrNull("start_at")), parseClock(o.stringOrNull("end_at")))
+            } else {
+                null
+            },
         )
     }
 

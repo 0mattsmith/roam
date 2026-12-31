@@ -676,7 +676,7 @@ private fun TrackList(vm: LibraryViewModel, listState: LazyListState) {
             canGoPrevious = canPrev,
             canGoNext = canNext,
             onDismiss = vm::closeTrackEditor,
-            onSave = { edits -> vm.saveTrackEdits(track.id, edits) },
+            onSave = { edits, cutFile -> vm.saveTrackEdits(track.id, edits, cutFile) },
             onFetchLyrics = { vm.fetchLyricsNow(track.id) },
             onStep = { edits, delta -> vm.stepTrackEditor(track, edits, delta) },
             onCoverSave = { vm.saveAlbumCoverFor(track) },
