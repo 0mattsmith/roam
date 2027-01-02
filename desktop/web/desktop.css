@@ -119,3 +119,24 @@
   background:var(--high);border:1px solid var(--outline);border-radius:12px;padding:12px 18px;font-size:14px;
   box-shadow:0 10px 34px rgba(0,0,0,.5);
 }
+
+/* ---- choosing a folder ---- */
+.moving{max-width:760px}
+.moving .head .cover{width:56px}
+.moving>p{margin-bottom:12px}
+.choice{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid var(--high);cursor:pointer}
+.choice>div{flex:1;min-width:0}
+.choice input[type=radio]{accent-color:var(--teal);width:17px;height:17px;margin-top:2px;flex:none}
+.choice .path{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
+.choice .names{font-size:12.5px;color:var(--low);margin-top:3px}
+.choice.off{cursor:default}
+.choice.off .path{color:var(--mid)}
+.choice input[type=text]{
+  width:100%;height:38px;margin-top:8px;padding:0 12px;border-radius:8px;font-size:14px;
+  background:var(--surface);border:1px solid var(--outline);user-select:text;
+}
+.choice input[type=text]:focus{outline:none;border-color:var(--teal)}
+.moving .actions{align-items:center}
+.moving .status{font-size:13.5px;color:var(--mid)}
+.moving .status.error{color:var(--red);margin:0}
+.moving .btn:disabled{opacity:.5;cursor:default}

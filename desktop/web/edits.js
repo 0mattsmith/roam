@@ -25,7 +25,7 @@ export const stillNeeded = (edits, indexTime) => edits.filter((e) => e.at + CATC
  * The index with the edits in it. The index is not changed.
  *
  * An edit is { at, album: { title, artist, year, originalYear, genres,
- * compilation }, tracks: [{ id, title, artist, disc, track }], cover } -- cover
+ * compilation }, tracks: [{ id, title, artist, disc, track, folder, name }], cover } -- cover
  * being the Drive file that is now the album's picture, if that changed.
  */
 export function applied(index, edits) {
@@ -54,7 +54,7 @@ export function applied(index, edits) {
       const old = tracks.get(t.id);
       if (!old) continue;
       tracks.set(t.id, {
-        ...old, title: t.title, artist: person(t.artist), album: id, disc: t.disc || undefined, track: t.track || undefined,
+        ...old, folder: t.folder ?? old.folder, name: t.name ?? old.name, title: t.title, artist: person(t.artist), album: id, disc: t.disc || undefined, track: t.track || undefined,
         year: album.year || undefined, originalYear: album.originalYear || undefined,
         genre: album.genres.join('; ') || undefined, guess: t.changed ? undefined : old.guess, art: cover ? undefined : old.art,
       });

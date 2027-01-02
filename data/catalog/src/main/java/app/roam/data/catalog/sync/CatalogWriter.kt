@@ -56,6 +56,7 @@ class CatalogWriter @Inject constructor(
             val existing = known[file.remoteId] ?: return@filter true
             existing.remoteRevision != file.revision || filedElsewhere(existing, file)
         }
+        followMoves(batch, known)
         if (changed.isEmpty()) return 0
 
         val artistRows = mutableMapOf<Long, ArtistEntity>()
@@ -159,6 +160,26 @@ class CatalogWriter @Inject constructor(
             }
         }
         return trackRows.size
+    }
+
+    /**
+     * Keeps every row's location true, whoever owns its metadata.
+     *
+     * A move changes no bytes, so the revision says nothing, and a documented or
+     * hand-edited row is never re-filed by its path. Left alone it pointed at
+     * the folder it came from: the album.json beside it could not find it, and
+     * the one it had left let go of it, which put the old tags back.
+     */
+    private suspend fun followMoves(batch: List<RemoteFile>, known: Map<String, RevisionRow>) {
+        val moved = batch.mapNotNull { file ->
+            known[file.remoteId]
+                ?.takeIf { file.kind == FileKind.AUDIO && (it.folderPath != file.folderPath || it.fileName != file.name) }
+                ?.let { it to file }
+        }
+        if (moved.isEmpty()) return
+        db.withTransaction {
+            for ((row, file) in moved) tracks.updateLocation(row.id, file.name, file.folderPath)
+        }
     }
 
     /**

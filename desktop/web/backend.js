@@ -5,6 +5,7 @@
  */
 import * as docs from './album-doc.js';
 import { albumId, applied, stillNeeded } from './edits.js';
+import { clean, companions, discOf, fits, freeName, homeOf, homes } from './folders.js';
 import { Library } from './library-index.js';
 
 /* How Drive is reached: through the app's Rust side, or by the browser itself. */
@@ -40,6 +41,9 @@ let opening = null;
 /* The index as the phone wrote it, which every edit is laid over afresh. */
 let index = null;
 let edits = [];
+/* The folder the index is in, which is in the music folder. */
+let shared = null;
+let folderCheck = false;
 
 function library() {
   // One opening shared by every question asked meanwhile, and forgotten if it
@@ -53,6 +57,7 @@ async function openLibrary() {
   if (!file) {
     throw new Error('Your library is not on Drive yet. Update Roam on your phone, open it and let it sync once.');
   }
+  shared = file.parents[0];
   const [bytes, covers] = await Promise.all([indexBytes(file), coversIn(file.parents[0])]);
   pictures = covers;
   const text = await new Response(bytes.stream().pipeThrough(new DecompressionStream('gzip'))).text();
@@ -61,7 +66,7 @@ async function openLibrary() {
   return build();
 }
 
-const build = () => new Library(applied(index, edits), (id) => onDrive(id) !== undefined);
+const build = () => new Library(applied(index, edits), (id) => onDrive(id) !== undefined, folderCheck);
 
 /* A cover changed here is known by its file until the phone gives it a name. */
 const onDrive = (id) => (id?.startsWith('drive:') ? id.slice(6) : pictures.get(id));
@@ -119,7 +124,10 @@ export async function whyNot(song) {
 /* ------------------------------------------------------------------- editing */
 
 export const editLink = access.canEdit ? (album, song) => '#edit/' + album + (song && song !== album ? '/' + song : '') : null;
-export const screens = access.canEdit ? { edit: async (arg, into) => (await import('./edit.js')).draw(arg, into) } : {};
+export const screens = access.canEdit ? {
+  edit: async (arg, into) => (await import('./edit.js')).draw(arg, into),
+  folders: async (arg, into) => (await import('./move.js')).draw(arg, into),
+} : {};
 
 export async function forEditing(id) {
   try { return (await library()).forEditing(id); } catch (e) {
@@ -142,6 +150,167 @@ export const fillIn = access.canEdit ? async (id, { year, genre, say }) => {
     tracks: was.tracks.map((t) => ({ ...t, changed: t.edited })), all: true, cover: null, say,
   });
 } : null;
+
+/* ------------------------------------------------------------------- folders */
+
+/* Looks for albums in more than one folder, now and after every change. Asked
+   for, never done unasked. Answers with how many there are. */
+export const checkFolders = access.canEdit ? async () => {
+  await library();
+  folderCheck = true;
+  opening = Promise.resolve(build());
+  return (await library()).counts().folders;
+} : null;
+export const checkedFolders = () => folderCheck;
+export const foldersOf = async (id) => (await library()).foldersOf(id);
+
+/* The folder at a path and its path as it is really spelled. One that is missing
+   is made, or answered with null if it is not to be. */
+async function folderAt(path, make = true) {
+  let id = (await access.whereIs(shared)).parents[0];
+  const real = [];
+  for (const wanted of path) {
+    const inside = await files("'" + id + "' in parents and mimeType = 'application/vnd.google-apps.folder'", 'id,name');
+    const hit = inside.find((f) => f.name === wanted) || inside.find((f) => f.name.toLowerCase() === wanted.toLowerCase());
+    if (!hit && !make) return null;
+    const name = hit ? hit.name : clean(wanted);
+    id = hit ? hit.id : await access.makeFolder(id, name);
+    real.push(name);
+  }
+  return { id, path: real };
+}
+
+/*
+ * Moves every song of an album into the folder `to`, with what belongs to each
+ * one, and makes that folder's album.json the one that describes them.
+ *
+ * Nothing is replaced and nothing is deleted. The song goes last of its files
+ * and the old index is changed last of all, so stopping anywhere and doing it
+ * again finishes the job.
+ */
+export async function moveAlbum(id, to, say) {
+  try { return await move(id, to, say); } catch (e) {
+    if (e instanceof SignedOut) {
+      document.dispatchEvent(new Event('roam-locked'));
+      throw new Error('Google needs you to sign in again. Then press Move songs again and it carries on.');
+    }
+    throw e;
+  }
+}
+
+async function move(id, to, say) {
+  const books = await library();
+  const was = books.forEditing(id);
+  const path = docs.parts(to);
+  if (!path.length || path.some((p) => p === '..' || !clean(p)) || path[0].toLowerCase() === '.roam') throw new Error('That is not a folder Roam can use.');
+  const taken = books.noHome(id, path.join('/'));
+  if (taken) throw new Error('Other albums are in that folder. Choose one this album can have to itself.');
+
+  say('Finding the folder…');
+  const home = await folderAt(path);
+  const into = home.path.join('/');
+  const listed = new Map();
+  const inside = async (dir) => {
+    if (!listed.has(dir)) listed.set(dir, await files("'" + dir + "' in parents", 'id,name,modifiedTime'));
+    return listed.get(dir);
+  };
+  const shift = async (file, from, dir, name) => {
+    await access.move(file.id, from, dir, name);
+    listed.set(from, (await inside(from)).filter((f) => f.id !== file.id));
+    (await inside(dir)).push({ ...file, name });
+  };
+
+  // What the old folders say about these songs, before anything has moved.
+  const old = [];
+  for (const h of homes(was.tracks)) {
+    if (h.folder.toLowerCase() === into.toLowerCase()) continue;
+    // By a song that is in it, because Drive can hold two folders of one name.
+    // If an earlier try moved them all, its name is all there is to go by.
+    let dir = null;
+    for (const t of h.tracks) {
+      const at = (await access.whereIs(t.file)).parents[0];
+      const up = discOf(t.folder) ? (await access.whereIs(at)).parents[0] : at;
+      if (up !== home.id) { dir = up; break; }
+    }
+    dir = dir || (await folderAt(docs.parts(h.folder), false))?.id;
+    if (!dir) continue;
+    const found = [];
+    for (const file of (await inside(dir)).filter((f) => f.name.toLowerCase() === 'album.json')) {
+      const doc = docs.read(await (await drive('/' + file.id, { alt: 'media' })).text());
+      if (doc) found.push({ file, doc });
+    }
+    old.push({ ...h, dir, docs: found });
+  }
+  // Checked before the first file moves, not after the last.
+  for (const file of (await inside(home.id)).filter((f) => f.name.toLowerCase() === 'album.json')) {
+    const doc = docs.read(await (await drive('/' + file.id, { alt: 'media' })).text());
+    const other = doc?.album_title && books.albums.get(albumId(doc.album_artist || '', doc.album_title));
+    if (other && other.id !== id && other.tracks.some((t) => homeOf(t.folder).toLowerCase() === into.toLowerCase())) {
+      throw new Error('That folder already belongs to “' + other.title + '”.');
+    }
+  }
+
+  const discs = new Map();
+  const placed = [];
+  const renamed = [];
+  let moved = 0;
+  for (const [i, t] of was.tracks.entries()) {
+    say('Moving the songs… ' + (i + 1) + ' of ' + was.tracks.length);
+    const disc = discOf(t.folder);
+    if (disc && !discs.has(disc.toLowerCase())) discs.set(disc.toLowerCase(), await folderAt([...home.path, disc]));
+    const target = disc ? discs.get(disc.toLowerCase()) : home;
+    const now = await access.whereIs(t.file);
+    const from = now.parents[0];
+    let name = now.name;
+    if (from !== target.id) {
+      name = freeName(now.name, (await inside(target.id)).map((f) => f.name));
+      for (const [file, next] of companions(now.name, name, await inside(from))) {
+        if (!(await inside(target.id)).some((f) => f.name.toLowerCase() === next.toLowerCase())) await shift(file, from, target.id, next);
+      }
+      await shift({ id: t.file, name: now.name }, from, target.id, name);
+      moved++;
+      if (name !== now.name) renamed.push(name);
+    }
+    placed.push({ ...t, was: t, folder: target.path.join('/'), name });
+  }
+
+  // A cover with no songs left beside it goes with them, if there is none there.
+  const picture = (list) => docs.COVERS.map((n) => list.find((f) => f.name.toLowerCase() === n)).find(Boolean);
+  for (const h of old) {
+    const left = [...books.tracks.values()].some((t) => t.album.id !== id && (t.folder + '/').toLowerCase().startsWith(h.folder.toLowerCase() + '/'));
+    const file = picture(await inside(h.dir));
+    if (!left && file && !picture(await inside(home.id))) await shift(file, h.dir, home.id, 'cover' + file.name.slice(file.name.lastIndexOf('.')).toLowerCase());
+  }
+  const art = picture(await inside(home.id))?.name;
+
+  // What the old indexes said of them, by where each file is now.
+  const taking = docs.taken(old.flatMap((h) => h.docs.map(({ doc }) => ({ doc, folder: docs.parts(h.folder) }))), placed, home.path);
+  const own = old.flatMap((h) => h.docs).map((d) => d.doc).find((doc) => albumId(doc.album_artist || '', doc.album_title || '') === id);
+  // A guessed title stays a guess, unless the folder it was guessed from would
+  // now file the song under something else.
+  const known = fits(into, was.title) && docs.parts(into).length > 1;
+  const saved = await save({
+    album: { title: was.title, artist: was.artist, year: was.year, originalYear: was.originalYear,
+      genres: docs.genreList(was.genre, books.genres()), compilation: was.compilation },
+    tracks: placed.map(({ was: before, ...t }) => ({ ...t, changed: t.edited || (t.guess && !known) })),
+    all: true, cover: null, say, brought: { entries: taking, base: own, cover: art },
+  });
+
+  for (const h of old) {
+    for (const { file, doc } of h.docs) {
+      const rest = docs.without(doc, h.tracks, docs.parts(h.folder), new Date().toISOString().replace(/\.\d+Z$/, 'Z'));
+      if (rest === doc) continue;
+      if (rest) await access.saveJson(file.id, h.dir, 'album.json', docs.render(rest));
+      else {
+        const names = (await inside(h.dir)).map((f) => f.name.toLowerCase());
+        let n = 1;
+        while (names.includes('album.json.old' + (n > 1 ? n : ''))) n++;
+        await access.rename(file.id, 'album.json.old' + (n > 1 ? n : ''));
+      }
+    }
+  }
+  return { ...saved, moved, renamed, folder: home.path.join(' / ') };
+}
 
 function remembered() {
   try { return JSON.parse(localStorage.getItem('roam-edits')) || []; } catch (e) { return []; }
@@ -177,10 +346,13 @@ export async function saveAlbum({ album, tracks, all, cover, say }) {
   }
 }
 
-async function save({ album, tracks, all, cover, say }) {
+async function save({ album, tracks, all, cover, say, brought }) {
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const folder = docs.albumFolder(tracks);
-  if (!folder.length) throw new Error("This album's songs are spread across folders, so there is nowhere to keep its details.");
+  const books = await library();
+  const was = books.tracks.get(tracks[0].id)?.album.id;
+  const nowhere = !brought && books.noHome(was, folder.join('/'));
+  if (nowhere) throw Object.assign(new Error(nowhere), { folders: was });
 
   // By where a song's file is, never by looking a folder up by name: a name on
   // the folder and a name in the tags are allowed to differ.
@@ -205,7 +377,13 @@ async function save({ album, tracks, all, cover, say }) {
   for (const file of named(here, 'album.json')) copies.push({ file, doc: docs.read(await (await drive('/' + file.id, { alt: 'media' })).text()) });
   const good = copies.filter((c) => c.doc)
     .sort((a, b) => (b.doc.modified || '').localeCompare(a.doc.modified || '') || b.file.modifiedTime.localeCompare(a.file.modifiedTime));
-  const existing = good.length > 1 ? docs.merged(good.map((c) => c.doc)) : good[0]?.doc || null;
+  const there = good.length > 1 ? docs.merged(good.map((c) => c.doc)) : good[0]?.doc || null;
+  // An index already speaking for another album's songs is not one to write over.
+  const theirs = there?.album_title && books.albums.get(albumId(there.album_artist || '', there.album_title));
+  if (theirs && theirs.id !== was && theirs.tracks.some((t) => homeOf(t.folder).toLowerCase() === folder.join('/').toLowerCase())) {
+    throw Object.assign(new Error('That folder already belongs to “' + theirs.title + '”.'), { folders: was });
+  }
+  const existing = brought ? docs.joined(there, brought) : there;
   // A new cover alone is not a reason to rewrite the details, or to put an
   // album.json where there was none: cover.jpg is found by its name.
   const details = all || tracks.some((t) => t.changed);
@@ -263,7 +441,7 @@ async function save({ album, tracks, all, cover, say }) {
 
   remember({
     at: Date.now(), album, cover: picture,
-    tracks: tracks.map(({ id, title, artist, disc, track, changed }) => ({ id, title, artist, disc, track, changed })),
+    tracks: tracks.map(({ id, title, artist, disc, track, changed, folder: at, name }) => ({ id, title, artist, disc, track, changed, folder: at, name })),
   });
   document.dispatchEvent(new Event('roam-changed'));
   return { id: albumId(album.artist, album.title), missed };

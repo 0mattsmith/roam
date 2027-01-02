@@ -119,7 +119,9 @@ build at a pretend Google.
 4. **Listening state.** Hearts, plays, skips and removed tracks, both ways, in
    a file per device under `.roam/` so that two devices never write the same
    one. Merged per field by time, and play counts summed per device.
-5. **Editing: built**, below. **USB**, still to do: a stick is a folder to Rust,
+5. **Editing: built**, below. So is putting a split album in one folder:
+   **Check folders** in Needs a look, run only when pressed (`folders.js` decides,
+   `move.js` asks). The phone must be new enough to follow a moved file. **USB**, still to do: a stick is a folder to Rust,
    and the manifest on it is the one the phone will use too.
 6. **Search and adding.** yt-dlp and FFmpeg shipped with the app, so a track
    is added with the phone off. The phone finds it on its next sync.

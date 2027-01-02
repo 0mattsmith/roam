@@ -201,7 +201,7 @@ fn is_id(id: &str) -> bool {
 
 // ---- writing ---------------------------------------------------------------
 //
-// Three things and no more, and none of them is delete. What a picture or a song
+// Writing, renaming, moving and making a folder, and none of them is delete. What a picture or a song
 // holds cannot be replaced from here at all: a cover that is changed is renamed
 // aside and a new file put beside it (invariant 6d in CLAUDE.md).
 
@@ -248,6 +248,33 @@ pub async fn rename(app: AppHandle, id: String, name: String) -> Result<(), Stri
     ask(&app, |http| http.patch(&url).json(&serde_json::json!({ "name": name }))).await.map(|_| ()).map_err(told)
 }
 
+/// Moves a file to another folder. It keeps its id, which is what the phone
+/// knows a song by, so its heart and its plays go with it.
+#[tauri::command]
+pub async fn move_file(app: AppHandle, id: String, from: String, to: String, name: String) -> Result<(), String> {
+    if ![&id, &from, &to].into_iter().all(|id| is_id(id)) || name.trim().is_empty() {
+        return Err("There is no such file.".into());
+    }
+    let url = format!("{}/{id}?addParents={to}&removeParents={from}&fields=id", host(FILES));
+    ask(&app, |http| http.patch(&url).json(&serde_json::json!({ "name": name }))).await.map(|_| ()).map_err(told)
+}
+
+/// Makes a folder in `parent`. Answers with its id.
+#[tauri::command]
+pub async fn make_folder(app: AppHandle, parent: String, name: String) -> Result<String, String> {
+    if !is_id(&parent) || name.trim().is_empty() {
+        return Err("There is no such folder.".into());
+    }
+    let about = serde_json::json!({ "name": name, "parents": [parent], "mimeType": "application/vnd.google-apps.folder" });
+    let url = format!("{}?fields=id", host(FILES));
+    made(&ask(&app, |http| http.post(&url).json(&about)).await.map_err(told)?)
+}
+
+fn made(answer: &[u8]) -> Result<String, String> {
+    let made: serde_json::Value = serde_json::from_slice(answer).unwrap_or_default();
+    made["id"].as_str().map(str::to_string).ok_or_else(|| "Google Drive did not say what it saved.".into())
+}
+
 async fn create(app: &AppHandle, parent: &str, name: &str, kind: &str, bytes: Vec<u8>) -> Result<String, String> {
     if !is_id(parent) {
         return Err("There is no such folder.".into());
@@ -259,8 +286,7 @@ async fn create(app: &AppHandle, parent: &str, name: &str, kind: &str, bytes: Ve
     })
     .await
     .map_err(told)?;
-    let made: serde_json::Value = serde_json::from_slice(&answer).unwrap_or_default();
-    made["id"].as_str().map(str::to_string).ok_or_else(|| "Google Drive did not say what it saved.".into())
+    made(&answer)
 }
 
 /// A file and what it is called, in one request, as Drive wants them.

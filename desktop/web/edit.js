@@ -154,6 +154,7 @@ export async function draw(arg, view) {
       all.forEach((c) => { c.disabled = false; });
       touched();
       say(e.message, true);
+      if (e.folders) status.append(el('a', { href: '#folders/' + e.folders }, 'Choose a folder'));
     }
   };
 

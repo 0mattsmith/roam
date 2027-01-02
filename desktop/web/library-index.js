@@ -9,6 +9,8 @@
  * The orders and the rules are LibraryQueries.kt's. A list that differs from
  * the phone's is a bug here, not a choice.
  */
+import { fits, homes, isSplit, suggested, usable } from './folders.js';
+
 export const VERSION = 1;
 
 /* SQLite's order: nothing sorts before something, and text by its characters
@@ -44,11 +46,12 @@ const ARTISTS = by(up((a) => a.sort));
 
 export class Library {
   /* hasPicture(id) says whether a cover is on the source to be fetched. */
-  constructor(index, hasPicture) {
+  constructor(index, hasPicture, checkFolders = false) {
     if (index.version > VERSION) {
       throw new Error('The library was shared by a newer Roam than this one. Update this one to open it.');
     }
     this.hasPicture = hasPicture || (() => true);
+    this.checkFolders = checkFolders;
     this.artists = new Map(index.artists.map((a) => [a.id, { ...a, tracks: new Set(), albums: new Set() }]));
     this.albums = new Map();
     for (const a of index.albums) {
@@ -175,6 +178,8 @@ export class Library {
   jobs() {
     const albums = () => this.albumList('artist');
     return {
+      // Only once somebody has asked for it.
+      ...(this.checkFolders && { folders: () => albums().filter((a) => isSplit(a, this.tracks.values())) }),
       any: () => albums().filter((a) => this.gaps(a).length),
       ...Object.fromEntries(['no-year', 'no-genre', 'no-cover', 'needs-look']
         .map((slug) => [slug, () => albums().filter((a) => this.gaps(a).includes(slug))])),
@@ -192,8 +197,37 @@ export class Library {
     const rows = this.jobRows(slug);
     return {
       job: slug, kind: 'albums', total: rows.length, offset: at,
-      rows: rows.slice(at, at + limit).map((a) => ({ ...this.albumRow(a), gaps: this.gaps(a) })),
+      rows: rows.slice(at, at + limit).map((a) => ({ ...this.albumRow(a), gaps: slug === 'folders' ? ['folders'] : this.gaps(a),
+        ...(slug === 'folders' && { folders: homes(a.tracks).map((h) => h.folder) }) })),
     };
+  }
+
+  /* The folders an album is in and could be in, for choosing one. */
+  foldersOf(id) {
+    const album = this.albums.get(id);
+    if (!album?.tracks.length) return null;
+    const everything = [...this.tracks.values()];
+    const found = homes(album.tracks);
+    const seen = new Map();
+    for (const home of found) {
+      for (const title of new Set(home.tracks.map((t) => lower(t.title)))) seen.set(title, (seen.get(title) || 0) + 1);
+    }
+    const where = suggested(album, everything);
+    return {
+      title: album.title, artist: album.artist.name, artworkId: this.picture(album.art),
+      homes: found.map((h) => ({ folder: h.folder, songs: h.tracks.map((t) => t.title),
+        usable: usable(h.folder, album, everything), fits: fits(h.folder, album.title) })),
+      doubles: [...new Map(album.tracks.filter((t) => seen.get(lower(t.title)) > 1).map((t) => [lower(t.title), t.title])).values()],
+      suggested: found.some((h) => lower(h.folder) === lower(where)) ? null : where,
+    };
+  }
+
+  /* Why an album's details cannot be kept in `folder`, or null. */
+  noHome(id, folder) {
+    const album = this.albums.get(id);
+    if (!album || usable(folder, album, this.tracks.values())) return null;
+    return homes(album.tracks).length > 1 ? 'Its songs are in more than one folder.'
+      : 'Other albums are in the same folder.';
   }
 
   /* An album as the editor starts from it: the values themselves, and every

@@ -37,6 +37,8 @@ fn main() {
             drive::save_json,
             drive::add_picture,
             drive::rename,
+            drive::move_file,
+            drive::make_folder,
             update::check_update,
             update::install_update,
         ])

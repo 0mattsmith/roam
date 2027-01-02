@@ -10,6 +10,7 @@ import { api, cover, el } from './ui.js';
 
 /* A note only where the name does not say it. */
 const LISTS = [
+  { slug: 'folders', label: 'Split across folders', missing: 'Choose a folder' },
   { slug: 'any', label: 'Everything' },
   { slug: 'no-year', label: 'Year', missing: 'No year' },
   { slug: 'no-genre', label: 'Genre', missing: 'No genre' },
@@ -29,7 +30,18 @@ export async function draw(arg, view) {
   const [slug, at] = (arg || '').split('/');
   // A list that has just been finished is still a page somebody can be on.
   const list = LISTS.find((l) => l.slug === slug && l.slug in counts) || lists[0];
-  view.append(el('div', { class: 'head' }, el('h1', {}, 'Needs a look')));
+  const said = el('span', { class: 'muted', role: 'status' });
+  const check = el('button', { class: 'btn', onclick: async () => {
+    check.disabled = true;
+    try {
+      const n = await backend.checkFolders();
+      if (!n) said.textContent = 'Every album is in one folder.';
+      else if (location.hash === '#needs-a-look/folders') document.dispatchEvent(new Event('roam-redraw'));
+      else location.hash = '#needs-a-look/folders';
+    } catch (e) { said.textContent = e.message; }
+    check.disabled = false;
+  } }, 'Check folders');
+  view.append(el('div', { class: 'head' }, el('h1', {}, 'Needs a look'), el('span', { class: 'sp' }), backend.checkFolders ? [said, check] : null));
   if (!list) {
     view.append(el('p', { class: 'muted' }, 'Nothing is missing. Every album has its year, genre, cover and titles.'));
     return;
@@ -70,10 +82,11 @@ function together(songs) {
 }
 
 function row(album, list) {
-  const link = backend.editLink?.(album.id);
+  const split = list.slug === 'folders';
+  const link = split ? '#folders/' + album.id : backend.editLink?.(album.id);
   const gaps = (album.gaps || [list.slug]).map((slug) => LISTS.find((l) => l.slug === slug));
   // A guessed title has to be looked at, and that is done where the songs are.
-  const quick = backend.fillIn && !album.gaps?.includes('needs-look');
+  const quick = !split && backend.fillIn && !album.gaps?.includes('needs-look');
   const typed = quick ? gaps.filter((g) => g.slug === 'no-year' || g.slug === 'no-genre') : [];
   const said = gaps.filter((g) => !typed.includes(g)).map((g) => g.missing).join(', ');
   const songs = album.songs === 1 ? album.only : album.songs ? album.songs + ' songs' : null;
@@ -81,7 +94,8 @@ function row(album, list) {
     cover(album.artworkId, album.title, 'small'),
     el('div', { class: 'who' },
       el(link ? 'a' : 'div', { class: 't1', href: link }, album.title),
-      el('div', { class: 't2' }, [album.artist, songs].filter(Boolean).join(' · '))),
+      el('div', { class: 't2' }, [album.artist, songs].filter(Boolean).join(' · ')),
+      album.folders?.map((f) => el('div', { class: 't2' }, f || 'The music folder itself'))),
     typed.length ? fields(album, typed) : null,
     said ? el(link ? 'a' : 'div', { class: 'said', href: link }, said) : null);
 }
@@ -99,7 +113,10 @@ function fields(album, gaps) {
     e.preventDefault();
     const year = inputs['no-year']?.value.trim() || '';
     const genre = inputs['no-genre']?.value.trim() || '';
-    const wrong = (words) => { say.textContent = words; say.classList.add('error'); };
+    const wrong = (words, folders) => {
+      say.replaceChildren(words, folders ? el('a', { href: '#folders/' + folders }, 'Choose a folder') : '');
+      say.classList.add('error');
+    };
     say.classList.remove('error');
     if (!year && !genre) return;
     if (year && !/^[12]\d{3}$/.test(year)) { wrong('A year is four digits.'); return; }
@@ -116,7 +133,7 @@ function fields(album, gaps) {
       say.textContent = missed ? 'Saved, except in ' + missed + ' of the songs’ own files' : 'Saved';
     } catch (e2) {
       all.forEach((c) => { c.disabled = false; });
-      wrong(e2.message);
+      wrong(e2.message, e2.folders);
     }
   } }, say, Object.values(inputs), save);
   return form;

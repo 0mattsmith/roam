@@ -738,8 +738,12 @@ interface TrackDao {
     fun pendingTagCount(): Flow<Int>
 
     // ---- sync ----
+    /** Where a file is, for one that moved and did not change. Nothing has to be read again. */
+    @Query("UPDATE tracks SET fileName = :fileName, folderPath = :folderPath WHERE id = :id")
+    suspend fun updateLocation(id: Long, fileName: String, folderPath: String)
+
     @Query("""
-        SELECT id, remoteId, remoteRevision, albumId, userEdited, fromDoc
+        SELECT id, remoteId, remoteRevision, albumId, userEdited, fromDoc, fileName, folderPath
         FROM tracks WHERE sourceId = :sourceId
     """)
     suspend fun revisions(sourceId: String): List<RevisionRow>
@@ -917,6 +921,8 @@ data class RevisionRow(
     val albumId: Long,
     val userEdited: Boolean,
     val fromDoc: Boolean,
+    val fileName: String?,
+    val folderPath: String?,
 )
 
 /** An album reached through a folder, with the path that found it. */

@@ -94,6 +94,9 @@ export const saveJson = (id, parent, name, text) => write('save_json', { id, par
 /* data is base64. Always a new file: nothing here replaces a picture. */
 export const addPicture = (parent, name, data) => write('add_picture', { parent, name, data });
 export const rename = (id, name) => write('rename', { id, name });
+/* Into the folder `to`, under `name`. The file stays the file it was. */
+export const move = (id, from, to, name) => write('move_file', { id, from, to, name });
+export const makeFolder = (parent, name) => write('make_folder', { parent, name });
 
 export const picture = (file) => DRIVE + 'picture/' + file;
 export const audio = (song, type) => DRIVE + 'audio/' + song.file + '?' + new URLSearchParams({ size: song.size, type });

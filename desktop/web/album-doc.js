@@ -139,6 +139,47 @@ export function editedAlbum(existing, album, tracks, now) {
   });
 }
 
+/* ---- an album moving to another folder ---- */
+
+/* What the old indexes say of each song, under the name and place it has now.
+   `placed` are the songs with `was` as they were before. */
+export function taken(sources, placed, folder) {
+  const out = [];
+  for (const t of placed) {
+    for (const { doc, folder: before } of sources) {
+      const at = tidy(locator(before, t.was));
+      const entry = same(albumFolder([t.was]).slice(0, before.length).join('/'), before.join('/'))
+        && (doc.tracks || []).find((e) => tidy(e.file) === at);
+      if (!entry) continue;
+      const file = locator(folder, t);
+      const beside = (ext) => file.replace(/\.[^./]*$/, '') + ext;
+      out.push(patched(entry, ENTRY_KEYS, { file, track_meta: beside('.json'),
+        lyrics: entry.lyrics && beside(/\.[^./]*$/.exec(entry.lyrics)?.[0] || '.lrc') }));
+      break;
+    }
+  }
+  return out;
+}
+
+/* The index of the folder they moved to, before its songs are written down. */
+export function joined(there, { entries, base, cover }) {
+  const have = new Set((there?.tracks || []).map((e) => tidy(e.external?.path || e.file)));
+  const doc = there || (base ? { ...base, previous_artwork: undefined } : {});
+  return patched(doc, ALBUM_KEYS, {
+    cover_art: there?.cover_art || cover,
+    tracks: [...(there?.tracks || []), ...entries.filter((e) => !have.has(tidy(e.file)))],
+  });
+}
+
+/* An index without the songs that left. The same index if it never had them,
+   and null if it has nothing else to say. */
+export function without(doc, gone, folder, now) {
+  const names = new Set(gone.map((t) => tidy(locator(folder, t))));
+  const left = (doc.tracks || []).filter((e) => !names.has(tidy(e.file)));
+  if (left.length === (doc.tracks || []).length) return doc;
+  return left.length ? patched(doc, ALBUM_KEYS, { modified: now, tracks: left, total_tracks: left.length }) : null;
+}
+
 /* A new cover is always cover.jpg, and the one before it is named as kept. */
 export function withCover(doc, retired) {
   const before = doc.previous_artwork || [];

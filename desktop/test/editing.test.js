@@ -1,5 +1,6 @@
 /* node desktop/test/editing.test.js */
 import assert from 'node:assert/strict';
+import * as folders from '../web/folders.js';
 import * as doc from '../web/album-doc.js';
 import { albumId, applied, artistId, stillNeeded } from '../web/edits.js';
 import { Library } from '../web/library-index.js';
@@ -94,4 +95,40 @@ check('the index is asked what needs a look', () => {
 check('an edit is forgotten once the phone has had time to read it', () => {
   assert.equal(stillNeeded([edit], 5000).length, 1);
   assert.equal(stillNeeded([edit], 1000 + 11 * 60000).length, 0);
+});
+
+/* ---- folders ---- */
+const on = (title, artist, folders, more) => ({ title, artist, folders, ...more });
+function shelves(...albums) {
+  const artists = [...new Set(albums.map((a) => a.artist))];
+  return new Library({ version: 1, artists: artists.map((n) => ({ id: artistId(n), name: n, sort: n.toLowerCase() })),
+    albums: albums.map((a) => ({ id: albumId(a.artist, a.title), title: a.title, sort: a.title, artist: artistId(a.artist), year: a.year })),
+    tracks: albums.flatMap((a) => a.folders.map((folder, i) => ({ id: a.title + i, title: 'S' + i, artist: artistId(a.artist), album: albumId(a.artist, a.title),
+      file: a.title + i, name: i + '.mp3', folder, track: i }))) }, null, true);
+}
+check('a split album is found, and one with discs or a bonus folder is not', () => {
+  const library = shelves(
+    on('Back In Black', 'ACDC', ['ACDC/Back In Black', 'ACDC/Back In Black', 'AC DC/Back in Black (1980)'], { year: 1980 }),
+    on('T.N.T', 'ACDC', ['ACDC/TNT', 'ACDC/TNT (1975)']),
+    on('Loose', 'ACDC', ['ACDC', 'ACDC/Loose']),
+    on('Discs', 'Blur', ['Blur/Discs/Disc 1', 'Blur/Discs/CD2', 'Blur/Discs']),
+    on('Bonus', 'Blur', ['Blur/Bonus', 'Blur/Bonus/Extras']),
+    on('Sides', 'Blur', ['Blur/Sides (1999)/A', 'Blur/Sides (1999)/B']),
+    on('Whole', 'Blur', ['Blur/Whole', 'blur/whole']));
+  assert.deepEqual(library.answer('/api/job/folders').rows.map((r) => r.title).sort(), ['Back In Black', 'Loose', 'T.N.T']);
+  const page = library.foldersOf(albumId('ACDC', 'Back In Black'));
+  assert.deepEqual(page.homes.map((h) => [h.folder, h.songs.length, h.usable, h.fits]),
+    [['ACDC/Back In Black', 2, true, true], ['AC DC/Back in Black (1980)', 1, true, true]]);
+  assert.equal(page.suggested, 'ACDC/Back In Black (1980)');
+  assert.deepEqual(library.foldersOf(albumId('ACDC', 'Loose')).homes.map((h) => h.usable), [false, true]);
+  // What would have put an album.json over every album of the artist's.
+  assert.match(library.noHome(albumId('ACDC', 'T.N.T'), 'ACDC'), /more than one folder/);
+  assert.equal(library.noHome(albumId('Blur', 'Discs'), 'Blur/Discs'), null);
+});
+check('folders are not looked at until asked', () => assert.equal('folders' in new Library(index).counts(), false));
+check('names follow the phone\'s rules, and never land on another file', () => {
+  assert.equal(folders.clean(' 100 Hits: 80s Pop?. '), '100 Hits - 80s Pop');
+  assert.equal(folders.freeName('01 A.mp3', ['01 a.MP3', '01 A (2).mp3']), '01 A (3).mp3');
+  assert.deepEqual(folders.companions('01 A.mp3', '01 A (2).mp3', ['01 a.lrc', '01 A.json', '01 A.mp3.old2', '01 A.mp3', '01 AB.lrc'].map((name) => ({ name }))).map((x) => x[1]),
+    ['01 A (2).lrc', '01 A (2).json', '01 A (2).mp3.old2']);
 });
