@@ -12,6 +12,7 @@ import app.roam.core.common.WebAddress
 import app.roam.core.database.TrackDao
 import app.roam.core.datastore.SettingsRepository
 import app.roam.core.model.CachePolicy
+import app.roam.core.model.DownloadFormat
 import app.roam.feature.player.CacheBudgets
 import app.roam.feature.player.CacheUsage
 import app.roam.feature.player.PlaybackCache
@@ -356,6 +357,14 @@ class SettingsViewModel @Inject constructor(
             wifiOnly = settings.settings.first().wifiOnlyForLargeTransfers,
             force = force,
         )
+    }
+
+    val downloadFormat: StateFlow<DownloadFormat> = settings.settings
+        .map { it.downloadFormat }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadFormat.ORIGINAL)
+
+    fun setDownloadFormat(v: DownloadFormat) = viewModelScope.launch {
+        settings.setDownloadFormat(v)
     }
 
     val wifiOnlyLargeTransfers = settings.settings

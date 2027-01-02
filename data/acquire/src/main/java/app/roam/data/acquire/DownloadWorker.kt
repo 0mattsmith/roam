@@ -85,7 +85,8 @@ class DownloadWorker @AssistedInject constructor(
             compilation = inputData.getBoolean(KEY_COMPILATION, false),
         )
 
-        val root = settings.settings.first().driveFolderId
+        val chosen = settings.settings.first()
+        val root = chosen.driveFolderId
             ?: return Result.failure(reason("No music folder chosen - set one in Settings"))
         val provider = providers[SourceType.DRIVE]?.get()
             ?: return Result.failure(reason("Google Drive is not connected"))
@@ -177,12 +178,20 @@ class DownloadWorker @AssistedInject constructor(
             )
         }
 
+        // Not a retry: the same file would fail to convert the same way.
+        val converted = youtube.convert(file, chosen.downloadFormat).getOrElse { cause ->
+            staging.deleteRecursively()
+            return Result.failure(
+                reason("Could not convert it to ${chosen.downloadFormat}. ${cause.message.orEmpty()}".trim())
+            )
+        }
+
         // The catalogue's answers written into the file itself, in its own tag
         // format -- the same ones album.json carries -- and audio in a container
         // Roam cannot see or tag repackaged on the way. A copy, never an encode,
-        // and the untouched file if anything about it fails.
+        // and the file as it was if anything about it fails.
         val finished = youtube.finish(
-            file = file,
+            file = converted,
             tags = FileTags(
                 title = title,
                 artist = placement.trackArtist(placement.filingArtist),

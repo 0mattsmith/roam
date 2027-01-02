@@ -66,9 +66,15 @@ data class ParsedTags(
 object TagParser {
 
     /** Containers are identified by their own magic, not by the filename. */
-    fun parse(bytes: ByteArray): ParsedTags? = runCatching {
+    fun parse(
+        bytes: ByteArray,
+        /** The whole file's size, which a constant-rate MP3's length is worked out from. */
+        fileSize: Long? = null,
+    ): ParsedTags? = runCatching {
         when {
-            startsWith(bytes, "ID3") -> parseId3(bytes)
+            startsWith(bytes, "ID3") -> parseId3(bytes)?.takeUnless { it.isEmpty }?.let {
+                it.copy(durationMs = MpegLength.millis(bytes, ID3_HEADER + synchsafe(bytes, 6), fileSize))
+            }
             startsWith(bytes, "fLaC") -> parseFlac(bytes)
             // The second condition is what makes the tail read work: that
             // buffer starts 512 KB before the end of the file, so it has no

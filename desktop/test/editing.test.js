@@ -80,14 +80,15 @@ check('a saved edit shows at once: renamed, re-credited, cover kept', () => {
   assert.deepEqual(page.songs.map((s) => [s.title, s.artist]), [['A', 'Oasis'], ['B', 'Blur']]);
   assert.deepEqual([page.album.year, page.album.artworkId], [1995, 'c']);
   assert.equal(library.albumList('artist').length, 1);
-  assert.deepEqual(library.counts(), { 'needs-look': 0, 'no-year': 0, 'no-genre': 0, 'no-cover': 0 });
+  assert.deepEqual(library.counts(), { any: 0, 'no-year': 0, 'no-genre': 0, 'no-cover': 0, 'needs-look': 0 });
   assert.equal(new Library(applied(index, [{ ...edit, cover: 'file9' }])).albumPage(albumId('Oasis', 'New')).songs[0].artworkId, 'drive:file9');
   assert.equal(index.tracks[0].title, 'Song 1');
 });
 check('the index is asked what needs a look', () => {
   const library = new Library(index);
-  assert.deepEqual(library.counts(), { 'needs-look': 1, 'no-year': 2, 'no-genre': 2, 'no-cover': 0 });
-  assert.equal(library.answer('/api/job/needs-look?limit=10').rows[0].title, 'Song 2');
+  assert.deepEqual(library.counts(), { any: 1, 'no-year': 1, 'no-genre': 1, 'no-cover': 0, 'needs-look': 1 });
+  const [row] = library.answer('/api/job/needs-look?limit=10').rows;
+  assert.deepEqual([row.title, row.gaps], ['Old', ['no-year', 'no-genre', 'needs-look']]);
   assert.equal(library.answer('/api/job/frozen'), null);
 });
 check('an edit is forgotten once the phone has had time to read it', () => {

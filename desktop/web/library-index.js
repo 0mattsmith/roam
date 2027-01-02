@@ -156,15 +156,28 @@ export class Library {
     }
   }
 
-  /* What wants doing, as the phone counts it. "Frozen" and "missing" are about
-     the phone's own database, so only the phone can say. */
+  /* What an album is missing, and the albums missing each. The phone lists
+     songs here; an album is what gets edited, so the desktop lists those.
+     "Frozen" and "missing" are about the phone's own database, so only the
+     phone can say. */
+  gaps(album) {
+    return this.keep('gaps/' + album.id, () => {
+      const any = (wrong) => album.tracks.some(wrong);
+      return [
+        any((t) => !t.year) && 'no-year',
+        any((t) => !(t.genre || '').trim()) && 'no-genre',
+        !album.art && 'no-cover',
+        any((t) => t.guess) && 'needs-look',
+      ].filter(Boolean);
+    });
+  }
+
   jobs() {
-    const songs = () => this.songList('artist', false);
+    const albums = () => this.albumList('artist');
     return {
-      'needs-look': () => songs().filter((t) => t.guess),
-      'no-year': () => songs().filter((t) => !t.year),
-      'no-genre': () => songs().filter((t) => !(t.genre || '').trim()),
-      'no-cover': () => this.albumList('artist').filter((a) => !a.art),
+      any: () => albums().filter((a) => this.gaps(a).length),
+      ...Object.fromEntries(['no-year', 'no-genre', 'no-cover', 'needs-look']
+        .map((slug) => [slug, () => albums().filter((a) => this.gaps(a).includes(slug))])),
     };
   }
 
@@ -177,12 +190,9 @@ export class Library {
   job(slug, at, limit) {
     if (!(slug in this.jobs())) return null;
     const rows = this.jobRows(slug);
-    const albums = slug === 'no-cover';
     return {
-      job: slug, kind: albums ? 'albums' : 'tracks', total: rows.length, offset: at,
-      rows: rows.slice(at, at + limit).map((r) => (albums
-        ? { ...this.albumRow(r), albumId: r.id, folderPath: r.tracks[0].folder }
-        : { ...this.songRow(r), year: r.year, genre: r.genre, tagState: r.guess ? 'PATH_INFERRED' : 'OK' })),
+      job: slug, kind: 'albums', total: rows.length, offset: at,
+      rows: rows.slice(at, at + limit).map((a) => ({ ...this.albumRow(a), gaps: this.gaps(a) })),
     };
   }
 

@@ -113,13 +113,8 @@ fun FrozenTracksRoute(
                     // Says what happened and what it costs, on the page someone
                     // lands on when they are wondering what Roam did to their
                     // library. No jargon: nothing here mentions a flag.
-                    "Roam opened these files and found no tags it could use, so " +
-                        "their titles are worked out from the filenames. Nothing you " +
-                        "have typed is involved, and no automatic pass will improve " +
-                        "them.\n\n" +
-                        "Tap one to edit it by hand. \"Try again\" re-reads the file, " +
-                        "which is worth a go if the first read failed on a poor " +
-                        "connection rather than because the tags are missing.",
+                    "These files have no tags Roam could read, so their titles come " +
+                        "from the file names. Tap one to put it right, or try reading it again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),

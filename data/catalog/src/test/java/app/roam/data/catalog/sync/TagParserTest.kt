@@ -267,6 +267,16 @@ class TagParserTest {
     // ---- rejection -----------------------------------------------------------
 
     @Test
+    fun `an mp3's length is worked out from the audio after its tag`() {
+        // 128 kbps: 417 bytes a frame, 16,000 a second.
+        val frame = ByteArray(417).also { it[0] = -1; it[1] = 0xfb.toByte(); it[2] = 0x90.toByte() }
+        val tag = id3(3, listOf(textFrame("TIT2", "x")))
+        val file = concat(tag, frame, frame, frame)
+        assertEquals(240_000L, TagParser.parse(file, fileSize = tag.size + 240L * 16_000)!!.durationMs)
+        assertNull(TagParser.parse(file)!!.durationMs)
+    }
+
+    @Test
     fun `returns null for something that is not audio`() {
         assertNull(TagParser.parse("hello there".toByteArray()))
         assertNull(TagParser.parse(ByteArray(0)))

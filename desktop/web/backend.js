@@ -129,6 +129,20 @@ export async function forEditing(id) {
 }
 export const knownGenres = async () => (await library()).genres();
 
+/*
+ * Gives an album the year or the genre it has none of, and leaves everything
+ * else as it is. Only for an album whose titles are known: saving one with a
+ * guess in it would be vouching for the guess.
+ */
+export const fillIn = access.canEdit ? async (id, { year, genre, say }) => {
+  const was = await forEditing(id);
+  return saveAlbum({
+    album: { title: was.title, artist: was.artist, year: year || was.year, originalYear: was.originalYear,
+      genres: docs.genreList(genre || was.genre, await knownGenres()), compilation: was.compilation },
+    tracks: was.tracks.map((t) => ({ ...t, changed: t.edited })), all: true, cover: null, say,
+  });
+} : null;
+
 function remembered() {
   try { return JSON.parse(localStorage.getItem('roam-edits')) || []; } catch (e) { return []; }
 }

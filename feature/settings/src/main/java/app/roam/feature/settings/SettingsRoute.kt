@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.roam.data.catalog.metadata.ConsolidateWorker
 import app.roam.core.model.CachePolicy
+import app.roam.core.model.DownloadFormat
 import app.roam.feature.player.CacheBudgets
 import app.roam.feature.player.CacheUsage
 import kotlin.math.roundToInt
@@ -280,6 +281,10 @@ fun SettingsRoute(
                     )
                 }
             }
+
+            Spacer(Modifier.height(24.dp))
+            SectionHeader("Adding music")
+            DownloadFormatSection(vm)
 
             Spacer(Modifier.height(24.dp))
             SectionHeader("Data usage")
@@ -648,6 +653,47 @@ private fun CacheSection(vm: SettingsViewModel) {
             "as on Wi-Fi, which can be a few hundred megabytes.",
         checked = cache.fillOnMobile,
         onChange = vm::setFillOnMobile,
+    )
+}
+
+@Composable
+private fun DownloadFormatSection(vm: SettingsViewModel) {
+    val format by vm.downloadFormat.collectAsStateWithLifecycle()
+
+    Text("File format", style = MaterialTheme.typography.bodyLarge)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            DownloadFormat.ORIGINAL to "Original",
+            DownloadFormat.M4A to "M4A",
+            DownloadFormat.MP3 to "MP3",
+        ).forEach { (choice, label) ->
+            FilterChip(
+                selected = format == choice,
+                onClick = { vm.setDownloadFormat(choice) },
+                label = { Text(label) },
+            )
+        }
+    }
+    Text(
+        when (format) {
+            DownloadFormat.ORIGINAL ->
+                "Kept as it arrives, which is M4A from YouTube and MP3 from most other places. Best quality."
+            DownloadFormat.M4A ->
+                "Anything that is not M4A is converted, which loses a little quality."
+            DownloadFormat.MP3 ->
+                "Anything that is not MP3 is converted, which loses a little quality. Plays on almost anything."
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    Text(
+        "Music already in your library stays as it is.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

@@ -877,7 +877,9 @@ Order:
      up, so it keeps them wherever it is copied to. WebM is repackaged to Opus
      and raw AAC to M4A on the way, because the scan does not list the first and
      the second cannot hold tags. A copy, never a re-encode; if any of it fails,
-     the file goes up exactly as it was downloaded.
+     the file goes up exactly as it was downloaded. The exception is asked for:
+     Settings -> Adding music -> File format converts to M4A or MP3 first, and a
+     file that will not convert is a failed add that says so.
 5. Only then let sync see it
 
 ---

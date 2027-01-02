@@ -43,7 +43,7 @@ class TagExtractor @Inject constructor() {
         val head = runCatching { source.readRange(remoteId, 0, HEAD_BYTES) }
             .getOrNull() ?: return null
 
-        TagParser.parse(head)?.let { return it }
+        TagParser.parse(head, sizeBytes.takeIf { it > 0 })?.let { return it }
 
         // On an M4A that never went through faststart the moov atom is at the
         // very END of the file, past all the audio. Without this second read

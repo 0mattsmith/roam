@@ -6,6 +6,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.roam.core.model.AlbumSort
 import app.roam.core.model.ArtistSort
 import app.roam.core.model.CachePolicy
+import app.roam.core.model.DownloadFormat
 import app.roam.core.model.TrackSort
 import app.roam.core.model.ViewMode
 import dagger.Module
@@ -41,7 +42,8 @@ data class RoamSettings(
     val lovedMultiplier: Float = 3.0f,
     val recencyDamping: Boolean = true,
     val ignoreArticles: Boolean = true,
-    val downloadFormatMp3: Boolean = true,
+    /** What music is added as. See [DownloadFormat] for why it is ORIGINAL by default. */
+    val downloadFormat: DownloadFormat = DownloadFormat.ORIGINAL,
     val autoUploadToDrive: Boolean = true,
     val filenameTemplate: String = "{track} {title} - {artist}",
     val autoCheckUpdates: Boolean = true,
@@ -189,7 +191,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val ctx
         val LOVED_MULT = floatPreferencesKey("loved_multiplier")
         val RECENCY = booleanPreferencesKey("recency_damping")
         val ARTICLES = booleanPreferencesKey("ignore_articles")
-        val FMT_MP3 = booleanPreferencesKey("download_mp3")
+        val DOWNLOAD_FORMAT = stringPreferencesKey("download_format")
         val UPLOAD = booleanPreferencesKey("auto_upload")
         val TEMPLATE = stringPreferencesKey("filename_template")
         val AUTO_UPDATE = booleanPreferencesKey("auto_check_updates")
@@ -228,7 +230,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val ctx
             lovedMultiplier = p[K.LOVED_MULT] ?: 3.0f,
             recencyDamping = p[K.RECENCY] ?: true,
             ignoreArticles = p[K.ARTICLES] ?: true,
-            downloadFormatMp3 = p[K.FMT_MP3] ?: true,
+            downloadFormat = p[K.DOWNLOAD_FORMAT].toEnum(DownloadFormat.ORIGINAL),
             autoUploadToDrive = p[K.UPLOAD] ?: true,
             filenameTemplate = p[K.TEMPLATE] ?: "{track} {title} - {artist}",
             autoCheckUpdates = p[K.AUTO_UPDATE] ?: true,
@@ -312,6 +314,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val ctx
 
     suspend fun setSaveArtistPhotosToDrive(v: Boolean) {
         ctx.dataStore.edit { it[K.SAVE_ARTIST_PHOTOS] = v }
+    }
+
+    suspend fun setDownloadFormat(v: DownloadFormat) {
+        ctx.dataStore.edit { it[K.DOWNLOAD_FORMAT] = v.name }
     }
 
     suspend fun setWifiOnlyForLargeTransfers(v: Boolean) {

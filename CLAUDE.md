@@ -347,6 +347,13 @@ in seconds rather than at next launch. Cloudflare Workers + D1 only wins if
 Roam ever wants a real API for something else -- and then it is an API to write
 and maintain.
 
+*Local files, decided with the user, not built.* Files on the phone are a source
+of their own and stay local: never uploaded, never filed on Drive. Two ways in:
+Share -> Roam from the Files app opens one file, and a folder or files can be
+added as the local source. A track made available offline is NOT a local file --
+it still belongs to the source it came from, and only its bytes are held here.
+Downloads are Original, M4A or MP3; FLAC was left out on purpose.
+
 *Playlists parking lot.* Ideas land here as they come up, rather than being
 argued about mid-flight:
 
@@ -427,6 +434,7 @@ argued about mid-flight:
 | Position always resumes up to ten seconds early | By design: position emits no events, so it is polled. Pausing writes exactly |
 | "Shuffle all" is not the first row in a list | The `page == 0` guard was dropped or reordered. It must be first in Library, Artists, Albums and each album, and only on the first page or it repeats down the list |
 | A tab is missing in the car | Expected below a 4-tab limit -- `rootTabs` is taken from the front, so Loved goes first, then Albums |
+| Every MP3 shows no length, and its plays are never counted | ID3 does not say and nothing worked it out. `MpegLength` reads it from the first frames and the file's size; a track read before that existed needs Settings -> Library -> Re-read all |
 | A third of the AAC library untagged | `moov` atom at end of file; needs the tail-range fallback. `TagParser.needsTailRead` decides, `TagExtractor.readTags` does it — one implementation, shared by sync and the tag pass |
 | Tags read as empty on an M4A | `meta` is a FullBox: four bytes of version and flags before its children. Walk it as a plain container and `ilst` is never found |
 | An embedded cover is rejected as corrupt | The APIC description is terminated in the frame's OWN encoding, so a UTF-16 one ends in TWO zero bytes. Reading one leaves the image starting a byte late |
@@ -536,7 +544,7 @@ argued about mid-flight:
 | An album download saves a live take, a remix or another recording | A search result was taken on trust. `TrackResolver` asks YouTube Music's Songs shelf first, then a general YouTube search, then Bandcamp, the Internet Archive, SoundCloud, Audius and Jamendo, and `ExactTrack` accepts only the same song, by the same act, in the same performance -- no "Live", "Acoustic", "Remix" or "Sped Up" the catalogue's title lacks, unless YouTube names the same album -- within 5s of the catalogue's length. It REFUSES rather than falling back to the first hit: a live take and a one-hour "full album" upload answer to the same query |
 | A downloaded track has no tags in another player | `YoutubeSource.finish` failed and the file went up as downloaded -- deliberately, since an untagged track beats no track. It is yt-dlp's own metadata step run over the finished file via `--load-info-json`. The info file must never carry `webpage_url`: when an info file goes wrong, yt-dlp falls back to downloading that address all over again |
 | A YouTube download never appears in the library | It arrived as `.webm`, which the Drive scan does not list. `finish` repackages WebM to Opus; if that failed too, the `.webm` went up as it was |
-| Downloads sound slightly worse than where they came from | Something re-encoded them. A download is copied as it arrives and only ever REPACKAGED (`-c copy`). Converting MP3 to M4A "for consistent tags" is the usual temptation -- lossy to lossy loses quality for nothing, and tags do not need one container: `TagMap` covers ID3, MP4 and Vorbis alike |
+| Downloads sound slightly worse than where they came from | Something re-encoded them. Settings -> Adding music -> File format is the one thing that may (`ConvertPlan`, MP3 or M4A, and only for a file that is not in that format already); on Original a download is copied as it arrives and only ever REPACKAGED (`-c copy`). Converting MP3 to M4A "for consistent tags" is the usual temptation -- lossy to lossy loses quality for nothing, and tags do not need one container: `TagMap` covers ID3, MP4 and Vorbis alike |
 | A SoundCloud download is thirty seconds long | A preview: SoundCloud serves 30s of what it will not play in full here, under the FULL track's length, so it passes every check. `extractSoundCloud` drops tracks whose every stream is a preview, and the worker refuses a file far too small for the catalogue's length -- keep both |
 | A SoundCloud download is a few hundred bytes and will not play | The direct fetch was used on it. SoundCloud's streams are HLS playlists, so fetching one saves the playlist's text as the track. Only YouTube goes through `fetch`; everything else goes to yt-dlp, which follows the segments |
 | An Internet Archive download is a FLAC, or nothing turns up from an item that plainly has the album | `SourceResults.FORMATS` decides which copy of a track is taken -- the archive's VBR MP3 first, the lossless upload after -- and a format not in that list is invisible. That is also how covers, torrents and checksums fall away, so add a format there rather than loosening the filter |

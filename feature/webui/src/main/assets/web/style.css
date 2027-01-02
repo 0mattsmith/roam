@@ -123,7 +123,6 @@ select{height:40px;padding:0 12px;border-radius:10px;background:var(--raise);bor
 .songs .edit{opacity:0}
 tr:hover .edit,.songs .edit:focus-visible{opacity:1}
 .songs:has(.edit) .act{width:104px}
-a.row:hover{background:var(--raise)}
 .heart svg{fill:none;stroke:currentColor;stroke-width:2}
 .heart.on{color:var(--teal)}
 .heart.on svg{fill:currentColor}
@@ -203,20 +202,32 @@ input[type=range]{accent-color:var(--teal);height:20px;cursor:pointer}
 #p-vol{width:96px;flex:none}
 
 /* ---- needs a look ---- */
-.queue{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
-.job{display:block;background:var(--raise);border:1px solid var(--outline);border-radius:11px;padding:14px 16px}
-.job:hover{border-color:var(--teal-d)}
-.job .num{font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1.1}
-.job .lbl{font-size:14px;font-weight:600;margin-top:2px}
-.job .why{font-size:12.5px;color:var(--mid);margin-top:5px;line-height:1.45}
-.job.hot .num{color:var(--teal-b)}
-.job.warn .num{color:var(--amber)}
-/* A finished job stays on the page -- a zero says DONE, where a hidden card
-   just looks like something failed to load. */
-.job.done .num,.job.done .lbl{color:var(--low)}
-.row{display:flex;align-items:center;gap:12px;padding:8px 4px;border-bottom:1px solid var(--high)}
-.row .who{min-width:0;flex:1}
-.row .gap{font-size:12.5px;color:var(--mid);text-align:right;flex:none;max-width:40%}
+.lists{display:flex;flex-wrap:wrap;gap:0 24px;border-bottom:1px solid var(--outline);margin-bottom:8px}
+.lists a{padding:8px 0 10px;font-size:14px;color:var(--mid);border-bottom:2px solid transparent;margin-bottom:-1px}
+.lists a:hover{color:var(--hi)}
+.lists a.on{color:var(--hi);font-weight:600;border-color:var(--teal)}
+.lists span{margin-left:7px;font-weight:400;color:var(--low);font-variant-numeric:tabular-nums}
+.note{margin:12px 0 4px}
+.album{display:flex;align-items:center;gap:14px;min-height:66px;padding:9px 0;border-bottom:1px solid var(--high)}
+.album .cover.small{width:48px}
+.album .who{flex:1;min-width:0}
+a.t1{display:block}
+a.t1:hover,a.said:hover{color:var(--teal-b)}
+.said{font-size:13px;color:var(--mid);text-align:right;flex:none}
+.fill{display:flex;align-items:center;gap:8px;flex:none}
+.fill input{
+  height:36px;padding:0 11px;border-radius:8px;font-size:13.5px;
+  background:var(--surface);border:1px solid var(--outline);
+}
+.fill input::placeholder{color:var(--low)}
+.fill input:focus{outline:none;border-color:var(--teal)}
+.fill input:disabled{opacity:.6}
+.fill .year{width:68px}
+.fill .genre{width:170px}
+.fill .btn{height:36px;padding:0 14px}
+.fill .done{font-size:13.5px;padding:0 4px}
+.fill .say{font-size:12.5px;color:var(--mid)}
+.fill .say.error{color:var(--red);margin:0}
 .chip{font-size:11px;font-weight:600;padding:3px 8px;border-radius:5px;background:var(--high);color:var(--mid);flex:none}
 .chip.guess{background:var(--amber-w);color:var(--amber)}
 .pager{display:flex;gap:9px;margin-top:16px}
@@ -227,6 +238,8 @@ input[type=range]{accent-color:var(--teal);height:20px;cursor:pointer}
   main{padding:18px 16px 40px}
   .has-player main{padding-bottom:170px}
   .songs .wide{display:none}
+  .album{flex-wrap:wrap}
+  .album .who{flex-basis:60%}
   .grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
   .hero .cover{width:140px;font-size:38px}
   .player{grid-template-columns:1fr;gap:6px;padding:10px 14px}

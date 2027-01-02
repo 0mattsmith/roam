@@ -1,6 +1,7 @@
 package app.roam.data.acquire
 
 import android.app.Application
+import app.roam.core.model.DownloadFormat
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.ffmpeg.FFmpeg
@@ -164,7 +165,8 @@ class YoutubeSource @Inject constructor(private val app: Application) {
 
     /**
      * Runs the FFmpeg that ships with yt-dlp on its own, for work on a file
-     * that is already here -- cutting a track to its trims (FileTrimmer).
+     * that is already here -- cutting a track to its trims (FileTrimmer), and
+     * [convert].
      *
      * yt-dlp cannot do this one: asked to cut a local file it either refuses or
      * copies it whole. So the binary is started directly, with the library
@@ -205,7 +207,7 @@ class YoutubeSource @Inject constructor(private val app: Application) {
             val code = process.exitValue()
             check(code == 0) {
                 val last = said.lines().lastOrNull { it.isNotBlank() }.orEmpty()
-                "FFmpeg could not cut the file ($code)${if (last.isNotEmpty()) ": $last" else ""}"
+                "FFmpeg could not write the file ($code)${if (last.isNotEmpty()) ": $last" else ""}"
             }
         }
     }.rethrowCancellation()
@@ -663,12 +665,30 @@ class YoutubeSource @Inject constructor(private val app: Application) {
     }.rethrowCancellation()
 
     /**
+     * [file] in the format Settings asks for, or [file] itself when it already
+     * is. Before [finish], so the tags go into the format that is kept.
+     *
+     * Fails rather than handing back the original: someone who asked for MP3
+     * needs to hear that they did not get one.
+     */
+    suspend fun convert(file: File, format: DownloadFormat): Result<File> {
+        val target = ConvertPlan.target(file.extension, format) ?: return Result.success(file)
+        val converted = file.resolveSibling("converted.$target")
+        return ffmpeg(ConvertPlan.ffmpegArgs(file.absolutePath, converted.absolutePath, target))
+            .mapCatching {
+                check(converted.length() > 0) { "FFmpeg wrote an empty file" }
+                converted
+            }
+    }
+
+    /**
      * Makes a downloaded file ready to go up: the catalogue's tags written into
      * it in its own format, and its audio moved into a container Roam can see
      * and tag where it arrived in one it cannot -- WebM, which the Drive scan
      * does not list, to Opus; raw AAC, which holds no tags at all, to M4A.
      *
-     * A copy, never an encode: re-encoding a lossy file can only lose more,
+     * A copy, never an encode ([convert] is the only place that encodes, and
+     * only when asked to): re-encoding a lossy file can only lose more,
      * and tags do not need one container to be consistent. FFmpeg does the
      * work through yt-dlp's own metadata step, pointed at the finished file by
      * an info file ([FileTags.infoJson]) -- yt-dlp finds the file already
