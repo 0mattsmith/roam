@@ -126,13 +126,6 @@ object LibraryQueries {
             arrayOf(albumId),
         )
 
-    /** Queue building: same order as the visible list, capped. */
-    fun tracksLimited(sort: TrackSort, limit: Int): SupportSQLiteQuery =
-        SimpleSQLiteQuery("$TRACK_COLUMNS ORDER BY ${sort.orderBy} LIMIT $limit")
-
-    fun lovedTracksLimited(sort: TrackSort, limit: Int): SupportSQLiteQuery =
-        SimpleSQLiteQuery("$TRACK_COLUMNS AND t.loved = 1 ORDER BY ${sort.orderBy} LIMIT $limit")
-
     /**
      * Top-level artists only. A grouped alias is deliberately absent -- its
      * records show up inside whoever it was folded into, and listing it twice

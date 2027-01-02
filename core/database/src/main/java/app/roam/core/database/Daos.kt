@@ -449,6 +449,14 @@ interface TrackDao {
     suspend fun listItemsRaw(query: SupportSQLiteQuery): List<TrackListItem>
 
     /**
+     * The ids alone, in the query's order, for finding one song in a list too
+     * long to load. Any of LibraryQueries' track queries will do: Room reads
+     * the first column, and every one of them starts with the id.
+     */
+    @RawQuery(observedEntities = [TrackEntity::class, AlbumEntity::class, ArtistEntity::class])
+    suspend fun idsRaw(query: SupportSQLiteQuery): List<Long>
+
+    /**
      * A single number from a raw query -- the search page's "See all 37".
      * Built from the same fragments as the list it counts, so the two cannot
      * disagree about what matched.

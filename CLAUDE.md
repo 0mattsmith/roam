@@ -627,6 +627,7 @@ argued about mid-flight:
 | Two `.roam` folders on Drive | Two things made it at once; Drive allows it. The covers worker is started BY the library worker, after it, for that reason |
 | The phone's web page and the desktop's behave differently | Only `backend.js` may differ. Anything else naming `/api/` or Drive has leaked out of it |
 | Settings says tracks have lost their artist or album row | Parents were inserted and pruned before the track pointed at them: an edit outside a transaction, with a sync finishing in the gap. Insert, repoint and prune belong in ONE `withTransaction`. `CatalogWriter.refileOrphans` mends what is already broken at the end of each clean sync |
+| Tapping a song plays the top of the list instead | The queue was built from the start of the list and the song was past its end. `QueueWindow` cuts it around the song; an index that is not found is never `coerceAtLeast(0)` |
 | Update never installs | Version compared as a string, or the signing key changed |
 | Install failed: Duplicate package | Two install sessions for Roam at once -- Android refuses the second while the first is still installing. The button used to come back the moment the APK was handed over, and a silent update shows nothing, so a second tap was the natural thing to do. `UpdateRepository` allows one install at a time, keeps the button as words until Android answers, and Settings and the banner both go through it |
 | Two releases with the same versionCode | Updater ignores the newer one | `versionCode` is the commit count; never hand-edit it in CI |

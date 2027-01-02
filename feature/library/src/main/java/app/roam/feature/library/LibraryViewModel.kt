@@ -9,6 +9,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import androidx.sqlite.db.SupportSQLiteQuery
 import app.roam.core.database.AlbumDao
 import app.roam.core.database.ArtistDao
 import app.roam.core.database.TrackDao
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import android.net.Uri
 import app.roam.core.database.ArtistListItem
 import app.roam.data.catalog.LibraryQueries
+import app.roam.data.catalog.QueueWindow
 import app.roam.data.catalog.AlbumBulkEdits
 import app.roam.data.catalog.TrackEditState
 import app.roam.data.catalog.TrackEditor
@@ -647,9 +649,7 @@ class LibraryViewModel @Inject constructor(
      */
     fun playSearchResult(track: TrackListItem) = viewModelScope.launch {
         val query = _searchResults.value.query.ifBlank { return@launch }
-        val queue = tracks.listItemsRaw(LibraryQueries.searchTracks(query, QUEUE_LIMIT))
-        val index = queue.indexOfFirst { it.id == track.id }
-        if (index < 0) player.play(listOf(track), 0) else player.play(queue, index)
+        playWithin(LibraryQueries.searchTracks(query), track)
     }
 
     /**
@@ -787,17 +787,31 @@ class LibraryViewModel @Inject constructor(
      */
     fun playFrom(track: TrackListItem) = viewModelScope.launch {
         val sort = _state.value.trackSort
-        val queue = tracks.listItemsRaw(
+        playWithin(
             when (val current = drill.value) {
                 is Drill.Artist -> LibraryQueries.tracksForArtist(current.id, sort)
                 is Drill.Album -> LibraryQueries.tracksForAlbum(current.id)
-                Drill.Loved -> LibraryQueries.lovedTracksLimited(sort, QUEUE_LIMIT)
-                is Drill.Search -> LibraryQueries.searchTracks(current.query, QUEUE_LIMIT)
-                null -> LibraryQueries.tracksLimited(sort, QUEUE_LIMIT)
-            }
+                Drill.Loved -> LibraryQueries.lovedTracks(sort)
+                is Drill.Search -> LibraryQueries.searchTracks(current.query)
+                null -> LibraryQueries.tracks(sort)
+            },
+            track,
         )
-        val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        player.play(queue, index)
+    }
+
+    /**
+     * [track], with as much of the list it was tapped on around it as a queue
+     * can hold. A list that has changed underneath plays the song by itself:
+     * whatever else happens, the one that was tapped is the one that starts.
+     */
+    private suspend fun playWithin(list: SupportSQLiteQuery, track: TrackListItem) {
+        val window = QueueWindow.around(tracks.idsRaw(list), track.id, QUEUE_LIMIT)
+        val rows = window?.let { w ->
+            val byId = tracks.listItemsRaw(LibraryQueries.tracksForIds(w.ids)).associateBy { it.id }
+            w.ids.mapNotNull { byId[it] }
+        }.orEmpty()
+        val index = rows.indexOfFirst { it.id == track.id }
+        if (index < 0) player.play(listOf(track), 0) else player.play(rows, index)
     }
 
     // ---- the queue -----------------------------------------------------------
@@ -1233,7 +1247,7 @@ class LibraryViewModel @Inject constructor(
     private companion object {
         /**
          * A MediaSession queue crosses Binder, and a few thousand items would
-         * blow the 1 MB limit. Phase 3 windows this properly.
+         * blow the 1 MB limit. [QueueWindow] cuts a longer list around the song.
          */
         const val QUEUE_LIMIT = 500
 
